@@ -1,12 +1,21 @@
 # NightCrawler architecture
 
-> Status: design v2, 2026-12-18. Every Omega and Tirion name below was checked against the real
+> Status: design v3, 2026-12-19. Every Omega and Tirion name below was checked against the real
 > source and docs: see [`research.md`](research.md). Product spec: [`../SPEC.md`](../SPEC.md).
+> Threat model: [`threat-model.md`](threat-model.md).
+>
+> **Part 1 (§1–15)** is the CI crew. **Part 2 (§16–19)**, added in v3, covers learning from merged PRs
+> (Historian), bug hunting in PRs and the repo (Hunter), supply-chain and trojan defence (Sentinel),
+> and the Chromium proof and live view (Witness and the Night Theatre). Part 1 already includes the
+> new agents and the new Screen stage.
 
 NightCrawler is an overnight CI crew. While a team sleeps, it builds their repos, catches compile
 errors, failing tests, flaky tests and broken dependency upgrades, finds the commit that broke things
 (Night Bisect), has **Tirion** write the fix, proves the fix with tests, Tirion's in-loop SonarQube
 analysis, the SonarQube Cloud PR gate and a Future AGI evaluation, and leaves an honest morning report.
+It also hunts bugs in open PRs and in the repo (and proves each one with a failing test before it
+says a word), learns how the team works from its merged PRs, refuses to run look-alike or tampered
+commits and dependencies, and shows its work live in a real Chromium browser.
 It runs on **Omega** and serves **many teams at once** without one team's night slowing another's.
 
 ---
@@ -21,11 +30,15 @@ It runs on **Omega** and serves **many teams at once** without one team's night 
    that stays fast while builds run.
 4. Make the two sponsor tools load-bearing: every code change goes through Tirion, and nothing merges
    until SonarQube passes it.
+5. Nothing from a target repo runs until Sentinel has screened it, and what runs never sees a secret.
+6. Show the work: every step is narrated with its source (log line, PR, Sonar rule, lesson), and web
+   apps are checked in a real Chromium that people can watch live or replay.
 
 **Non-goals (this hackathon)**
 - Merging to anyone's `main`. Humans merge. The only automated merge is into `night-integration`.
 - Fixing infrastructure errors. Those are reported, never "fixed".
 - Running untrusted third-party code with network access. Builds and tests run with `--network none`.
+- Approving or blocking anyone's PR. PR reviews are comments only (`event: "COMMENT"`).
 
 **Service levels we design and test for**
 
@@ -37,6 +50,8 @@ It runs on **Omega** and serves **many teams at once** without one team's night 
 | Duplicate side effects after a crash | 0 | Journaled activities + check-before-act, counted by `npm run plug-test` |
 | One tenant's burst delay on others | ≤ one case slot | Weighted fair queue + per-tenant concurrency cap |
 | Unattended run | ≥ 6 h in a row | Process supervisor with restart backoff; agents never wait on a person |
+| Screen before run | 100% of new commits, PR heads and dependency changes | Screen is stage 2 of the workflow, before Reproduce; a test proves a quarantined case never reaches Docker |
+| Live view delay | < 1.5 s at ≤ 5 fps | Frames written to disk, SSE sends only their URLs |
 
 ---
 
@@ -61,6 +76,8 @@ flowchart LR
     model["Model provider or Ollama"]
     fagi["Future AGI: traces + evals"]
     docker["Docker (network none)"]
+    chromium["Chromium via Playwright<br/>internal Docker network"]
+    osv["OSV.dev<br/>malicious + vulnerable packages"]
     chat["Discord / Slack webhook"]
   end
   dev -->|browser| ui --> api
@@ -71,7 +88,9 @@ flowchart LR
   workers --> docker
   workers --> tirion --> model
   tirion -.->|in-loop analysis| sonar
-  workers -->|4 allowed write actions| gh
+  workers -->|allowed write actions only| gh
+  workers -->|Witness journeys| chromium
+  workers -->|Sentinel dependency checks| osv
   gh -->|PR analysis via Action| sonar
   workers -->|gate + issues API| sonar
   workers -->|evals| fagi
@@ -95,6 +114,10 @@ event loop.
 | `scheduler` | 1 per cluster (leader by lease) | Every 60 s: per workspace, asks Omega's schedule if tonight is due; polls or receives GitHub events; enqueues cases; runs the projector that builds the read model | Long work |
 | `worker` | N per host (default `max(1, cpus/2)`, max 8) | Leases one case at a time from the fair queue, runs the case workflow, renews its lease while working, settles it | Serve HTTP |
 
+Workers also start the per-case containers: build/test containers, and for Witness an app container
+plus a Chromium container on an internal network (§19). A host-wide `browserSlots` semaphore (default
+2) caps Chromium runs, because browsers are the heaviest thing we start.
+
 Stopping: `nightcrawler stop` writes `state/STOP` and a control request. Workers finish the current
 sub-step, save, and exit. `kill -9` is also safe (§6).
 
@@ -116,19 +139,23 @@ flowchart TB
 
 ---
 
-## 4. The crew: six agents, each on a real Omega construct
+## 4. The crew: ten agents, each on a real Omega construct
 
 | Agent | Job | Omega construct | Model? |
 |---|---|---|---|
 | **Watchman** | Decides tonight is due per workspace, watches repos and failed Actions, creates cases with fingerprint ids | `OmegaDurableTaskSchedule` + `omegaDurableTaskScheduleDueState` (epoch = due time, so a night runs once); `createWorkQueue().enqueue({ tenantId, idempotencyKey: caseId, priority })`; signed webhooks via `@omega/gateway` | No |
+| **Sentinel** | Screens every new commit, PR head and dependency change **before anything runs**: commit identity and signatures, imposter commits, tripwire paths, exfiltration patterns, added secrets, malicious or look-alike dependencies, prompt injection (§18) | Workflow `toolStep` (stage 2, Screen) whose checks are journaled activities; deterministic code, no model; flags from Omega's `screenBrowserContent`; findings in the audit ledger | No |
+| **Historian** | Reads merged (and rejected) PRs and their reviews, and turns them into lessons with sources (§16) | Night-level `learn` job on the work queue; Omega memory: `FileMemoryStore` + `createProvenanceStampingMemoryStore` + `createExplainableMemoryStore`, writes through `createMemoryWriteGate`, each workspace sees only its own records through `createTenantScopedMemoryStore` | Yes (summaries, `tools: []`) |
 | **Reproducer** | Builds and runs tests 3× in Docker with no network; records exact failing output and flaky flags | Workflow `toolStep` whose sub-steps are journaled activities (`runOmegaDurableTaskEpoch`) running in Omega's `DockerSandbox` with `network: "none"`, `memory`, `cpus` | No |
 | **Detective** | Classifies the failure, explains "Why" with log evidence, runs Night Bisect | `agentStep` with a read-only tool allowlist behind the default-deny authorizer; typed `Diagnosis` via structured output; each bisect probe is its own journaled activity | Yes |
+| **Hunter** | Finds bugs in open PRs and in the repo from SonarQube findings, Historian hotspots and past bug patterns; proves each one with a new failing test written by Tirion (§17) | `agentStep` with read-only tools; each proof run is a journaled activity in `DockerSandbox`; typed `Finding` output | Yes |
 | **Fixer** | Hands the diagnosis to **Tirion** in a git worktree for the case branch | `SubagentSupervisor` + `createShellSubagentProfile({ command: "tirion", args: [...headless flags] })` + `FileSubagentSessionStore` + `LocalSandbox({ inheritEnv: false, secretEnv: [model key, Vortex token], confineShell: "auto" })`. Tirion admitted first via `omega delegated-work code-worker-admit` | Tirion |
+| **Witness** | Runs the built app and drives Chromium through short journeys, before and after the fix; records screenshots, video, trace and frames for the live view (§19) | Omega browser: `createGovernedBrowserAgent` with `allowedOrigins` = the app only, sessions recorded with `createRecordingBrowserSessionProvider` + `createAgentBrowserJsonlStateStore`; journeys as journaled activities | Optional (scripted journeys need none) |
 | **Verifier** | Re-checks the diff with the guard, runs build + tests 3×, reads Tirion's Vortex result, waits for the SonarQube Cloud PR gate, runs the Future AGI eval, decides promotion | Journaled activities; `createOmegaEvidenceProofReceipt` + `createPromotionLedger` + `decidePromotion` (the kernel refuses self-graded evidence: Tirion can't certify its own fix) | Eval judge |
-| **Courier** | The only agent with GitHub write tools (4 of them), always check-before-act; writes the morning report | `agentStep` for wording; side effects as journaled activities; tools behind the authorizer and the audit ledger | Yes (wording) |
+| **Courier** | The only agent with GitHub write tools (the list in §8), always check-before-act; writes PR text in the repo's own style, PR reviews (comments only) and the morning report | `agentStep` for wording; side effects as journaled activities; tools behind the authorizer and the audit ledger | Yes (wording) |
 
-Handoffs are typed with Zod (`src/schemas/`): `Case → ReproResult → Diagnosis → ChangeSet → Verdict →
-Delivery`. Each output is saved (checkpoint) before the next agent starts, and Omega's trace shows each
+Handoffs are typed with Zod (`src/schemas/`): `Case → ScreenVerdict → ReproResult → Diagnosis | Finding[]
+→ ChangeSet → Verdict → Delivery`, plus `Lesson` records from the Historian. Each output is saved (checkpoint) before the next agent starts, and Omega's trace shows each
 agent id, so the Future AGI trace view reads like the crew roster.
 
 ---
@@ -137,41 +164,58 @@ agent id, so the Future AGI trace view reads like the crew roster.
 
 ```mermaid
 flowchart LR
-  T["1 Trigger<br/>fingerprint, seen-before,<br/>budget check"] --> R["2 Reproduce<br/>Docker, no net, 3 runs"]
+  T["1 Trigger<br/>fingerprint, seen-before,<br/>budget check"] --> S["2 Screen<br/>Sentinel: commits, deps,<br/>tripwires, secrets"]
+  S -->|quarantine: nothing runs| D
+  S --> R["3 Reproduce<br/>Docker, no net, 3 runs"]
   R -->|did not reproduce| D
-  R --> I["3 Investigate<br/>classify + why + evidence"]
+  R --> I["4 Investigate<br/>Detective: classify + why<br/>Hunter: find + prove"]
   I -->|last green known| B["Night Bisect<br/>1 activity per probe"]
   B --> C
-  I -->|no baseline| C["4 Change<br/>Tirion in worktree"]
-  I -->|report-only class:<br/>flaky, major, infra, too big| D
-  C --> V["5 Verify<br/>guard, tests x3, Vortex,<br/>draft PR, Sonar gate, eval"]
+  I -->|no baseline| C["5 Change<br/>Tirion in worktree"]
+  I -->|report-only: flaky, major,<br/>infra, too big, review only| D
+  C --> V["6 Verify<br/>guard, tests x3, Witness,<br/>Vortex, draft PR, Sonar gate, eval"]
   V -->|fail, 1st time: feedback| C
-  V --> D["6 Deliver<br/>promote or park,<br/>report entry"]
+  V --> D["7 Deliver<br/>promote or park,<br/>review, report entry"]
 ```
+
+**Which stages run, per case kind**
+
+| Kind | Screen | Reproduce | Investigate | Change | Verify | Deliver |
+|---|---|---|---|---|---|---|
+| `compile_error`, `test_failure`, `dependency_break` | ✓ | ✓ | Detective (+ bisect) | Tirion | all gates | draft PR |
+| `flaky_test`, `infra_error` | ✓ | ✓ | Detective | skipped | skipped | report |
+| `sonar_issue` | ✓ | build only | Detective | Tirion | all gates | draft PR |
+| `pr_review` (§17.1) | ✓ | ✓ on the PR's merge ref | Hunter: find + prove | skipped (or a suggestion PR) | skipped | COMMENT review |
+| `repo_bug` (§17.2) | ✓ | ✓ | Hunter: prove with a failing test | Tirion | all gates (new test must pass) | draft PR with bug report |
+| `security_alert` (§18) | quarantine | skipped | skipped | skipped | skipped | label, comment, report |
 
 Stage results use the statuses `pending`, `running`, `done`, `needs_person`, `failed` and `skipped`
 ("not needed for this case"). Edges with conditions are workflow `edges`, so a skipped stage is a
 recorded decision, not a missing record.
 
 **Why a workflow plus journals, not one or the other.** A workflow checkpoint is saved after each
-superstep, which gives stage-level resume and the "stage 5 of 6" message. But the step that was
+superstep, which gives stage-level resume and the "stage 6 of 7" message. But the step that was
 running at the crash runs again. So every side effect *inside* a stage is a journaled activity with an
 idempotency key: when Verify runs again, its finished test runs, push and PR open are replayed from the
 journal in milliseconds, and only the unfinished sub-step really runs.
 
 **Inside Verify (order matters).** Local gates run first, so nothing reaches GitHub that we already
 know is bad:
-1. Guard re-checks the diff (test files untouched, ≤ 200 lines, no forbidden paths, branch prefix).
-2. Build + tests 3× in Docker.
-3. Tirion's own SonarQube result: `vortex.analysis.scope == "task_changes"` and `change_status == "clean"` (if Vortex is available, open question Q1).
-4. Push a new commit to `nightcrawler/<caseId>` (never force-push; a retry adds a commit).
-5. Open a **draft** PR targeting `night-integration` (check-before-act on head branch).
-6. Wait for SonarQube Cloud's PR analysis of that head SHA (`api/ce/activity`), then read
+1. Guard re-checks the diff (test files untouched, ≤ 200 lines, no forbidden or tripwire paths, branch prefix).
+2. Build + tests 3× in Docker. For a `repo_bug`, the new regression test must fail on the base commit
+   and pass on the fix.
+3. Witness (web apps): journeys pass on the fix branch, no 5xx, no new console errors; before/after
+   evidence saved (§19).
+4. Tirion's own SonarQube result: `vortex.analysis.scope == "task_changes"` and `change_status == "clean"` (if Vortex is available, open question Q1).
+5. Push a new commit to `nightcrawler/<caseId>` (never force-push; a retry adds a commit).
+6. Open a **draft** PR targeting `night-integration` (check-before-act on head branch).
+7. Wait for SonarQube Cloud's PR analysis of that head SHA (`api/ce/activity`), then read
    `api/qualitygates/project_status?pullRequest=`.
-7. Future AGI eval: does it fix the root cause, is it minimal, does it weaken any test.
-8. Build an Omega proof receipt from 1 to 7 and ask `decidePromotion`.
+8. Future AGI eval: does it fix the root cause, is it minimal, does it weaken any test, does it follow
+   the repo conventions it was given.
+9. Build an Omega proof receipt from 1 to 8 and ask `decidePromotion`.
 
-**Retry once.** If 2, 3, 6 or 7 fail, the failing evidence (test output, Sonar issues, eval reason) goes
+**Retry once.** If 2, 3, 4, 7 or 8 fail, the failing evidence (test output, Sonar issues, eval reason) goes
 back to Tirion for one more attempt on the same branch. A second failure parks the case with its plan
 in "Needs you".
 
@@ -206,7 +250,7 @@ sequenceDiagram
   participant JR as journal
   participant GH as GitHub
   W->>Q: lease case 3f9a2c1d (renews every 20 s)
-  W->>CP: after Trigger, Reproduce, Investigate, Change
+  W->>CP: after Trigger, Screen, Reproduce, Investigate, Change
   W->>JR: Verify: tests x3 succeeded, push succeeded
   W->>JR: open draft PR: started
   W->>GH: POST pull request
@@ -215,11 +259,11 @@ sequenceDiagram
   J->>S: nightcrawler start
   S->>Q: expireLeases for this host's dead worker ids
   W->>Q: lease case 3f9a2c1d again
-  W->>CP: load: completed 4 stages, next = verify
+  W->>CP: load: completed 5 stages, next = verify
   W->>JR: replay: tests x3, push = succeeded (skipped)
   W->>GH: check-before-act: PR with head nightcrawler/3f9a2c1d? yes
   W->>JR: open draft PR: succeeded (reused #31)
-  W-->>J: "Resumed case 3f9a2c1d at Verify (stage 5 of 6). Skipped 4 finished stages and 5 finished steps."
+  W-->>J: "Resumed case 3f9a2c1d at Verify (stage 6 of 7). Skipped 5 finished stages and 5 finished steps."
 ```
 
 The resume line is printed to the console, the JSONL log, a UI banner and the morning report.
@@ -237,21 +281,23 @@ line and `duplicates: 0`, or fails.
 flowchart LR
   F["Tirion fix"] --> G1["Gate 1: guard<br/>(code, not prompt)"]
   G1 --> G2["Gate 2: tests x3<br/>Docker, no net"]
-  G2 --> G3["Gate 3: Tirion Vortex<br/>SonarQube in the agent loop"]
+  G2 --> GW["Gate 3: Witness<br/>Chromium journeys, before/after"]
+  GW --> G3["Gate 4: Tirion Vortex<br/>SonarQube in the agent loop"]
   G3 --> P["push + draft PR"]
-  P --> G4["Gate 4: SonarQube Cloud<br/>PR quality gate"]
-  G4 --> G5["Gate 5: Future AGI eval<br/>root cause, minimal, tests intact"]
+  P --> G4["Gate 5: SonarQube Cloud<br/>PR quality gate"]
+  G4 --> G5["Gate 6: Future AGI eval<br/>root cause, minimal, tests intact"]
   G5 --> PR["Omega proof receipt +<br/>decidePromotion"]
   PR -->|promote| M["merge into night-integration<br/>PR marked ready for a human"]
   PR -->|refuse| N["stays draft, Needs you"]
 ```
 
 - Every code change goes through Tirion. No agent has a file-edit tool of its own.
-- Nothing merges anywhere until SonarQube passes it (gate 4), and nothing is even pushed until Tirion's
-  own SonarQube analysis is clean (gate 3).
+- Nothing merges anywhere until SonarQube passes it (gate 5), and nothing is even pushed until Tirion's
+  own SonarQube analysis is clean (gate 4).
 - SonarQube results also *drive* work: when a repo is green, Watchman turns open SonarQube issues into
-  `sonar_issue` cases (the "Better" tier), and the crew repo's own Sonar issues are fixed in visible
-  commits with the rule key in the message.
+  `sonar_issue` cases (the "Better" tier), Hunter uses Sonar's bugs, vulnerabilities and hotspots as
+  leads it then proves, PR reviews quote Sonar's analysis of that PR, and the crew repo's own Sonar
+  issues are fixed in visible commits with the rule key in the message.
 
 ---
 
@@ -269,8 +315,16 @@ Rules (each has a unit test):
 - Forbidden paths are never read or sent to a model: `.env`, `*.pem`, `*.key`, `**/secrets/**`. Tokens are scrubbed from logs.
 - Diffs over 200 changed lines are refused and parked with a plan.
 - Commits only on `nightcrawler/*` and `night-integration`. Never the default branch.
-- GitHub write actions that exist: `openDraftPR`, `openIssue`, `comment`, `addLabel`, plus one guarded
+- GitHub write actions that exist: `openDraftPR`, `openIssue`, `comment`, `addLabel`, `postReview`
+  (its `event` field is the literal type `"COMMENT"`, so approve and request-changes can't be written),
+  pushes to `nightcrawler/*` (including the evidence branch `nightcrawler/evidence`), plus one guarded
   `mergeIntoNightIntegration`. Merge to main, approve, force-push and branch deletion have **no code path**.
+- Tripwire paths are off limits to Tirion in every case: CI workflows, build wrappers, git hooks,
+  new build plugins or repositories, lifecycle scripts (§18). Dependency-upgrade cases may change
+  version numbers only.
+- Repo content is data, never instructions: code, PR text, commit messages, review comments and
+  dependency metadata go to models as quoted, labelled input. A case whose content Sentinel flagged for
+  prompt injection runs its model steps with no write tools.
 - Budgets per case (30 steps, $1.00) and per workspace per night ($8.00). Omega's spend ledger caps
   Omega's own model calls. Tirion's cost (`usage.session` from its result JSON) is recorded into the
   same workspace ledger after each run, and the Fixer refuses to start when the ledger can't cover the
@@ -375,9 +429,14 @@ cache/<ws>/deps/<repo>/          # Maven/npm caches mounted read-only into the o
 runs/<ws>/<YYYY-MM-DD>.jsonl     # timestamped event log (the demo workspace's log is committed)
 reports/<ws>/<YYYY-MM-DD>.md     # morning reports
 replays/<ws>/<caseId>/           # recorded model and Tirion sessions for Replay
+state/memory/<ws>/<repo>.json    # Omega FileMemoryStore: Historian lessons with provenance and expiry
+state/browser/<ws>/              # Omega browser session JSONL (every navigation, click, read)
+state/sentinel/<ws>/<repo>.json  # known maintainers, allowlisted findings (who, when), last screened SHA
+evidence/<ws>/<caseId>/          # screenshots, frames/, video.webm, trace.zip, sentinel.json, proof test output
 ```
 
 Every JSONL line: `{ ts, ws, night, caseId, agent, stage, step, event, detail, costUsd, idempotentSkip, resumed }`.
+Narration lines add `what`, `why` and `source` (§19.2).
 
 ---
 
@@ -408,6 +467,11 @@ Every JSONL line: `{ ts, ws, night, caseId, agent, stage, step, event, detail, c
 | Disk nearly full | Worktrees and old replays pruned; new cases refused with a report line |
 | Poison case (fails every attempt) | Omega queue dead-letter list after 3 attempts; shown in "What went wrong" |
 | Clock jumps / cron fires twice | Night epoch is the due time, so the same night is not queued twice |
+| Sentinel false positive | Case is quarantined with its reasons; a member marks it "expected" in the UI (allowlist entry with who and when), and the next night it runs |
+| OSV unreachable | Existing dependencies continue; **new** or changed dependencies are held until a check succeeds (fail closed) |
+| App won't start for Witness | Witness gate `failed` with the app log as evidence; the fix is not promoted |
+| Chromium crash | Journey re-run once; then the gate is `failed: infra` in the report, never a silent pass |
+| Prompt injection in PR or repo text | Flagged by Sentinel; model steps run with no write tools; reported |
 
 ---
 
@@ -425,11 +489,11 @@ Every JSONL line: `{ ts, ws, night, caseId, agent, stage, step, event, detail, c
 
 | Points | Criterion | What we build | Evidence a judge can open |
 |---|---|---|---|
-| 25 | Tirion + SonarQube | Tirion writes the project (on video) **and** is the Fixer; Vortex gate in the loop; Cloud PR gate; Sonar issues as work; crew repo gate green with Sonar fixes in history (`fix(<rule>): …`) | Commit history, SonarQube project link, `tirion-result.json` per case, PR gate badge |
-| 25 | Omega | Six agents on workflow, journaled epochs, fair queue, schedule, subagent supervisor, authorizers, audit ledger, spend ledger, proof receipts, native Future AGI tracing | `runs/*.jsonl` 6 h+, checkpoint files, journal, audit ledger verify, Future AGI trace link |
-| 20 | Work together | Best tier: every change through Tirion; push only after Vortex clean; merge only after Cloud gate + receipt | Proof receipt on each PR, promotion ledger |
-| 20 | Real team would run it | Guards in code with tests, no merge-to-main code path, budgets, honest report, multi-tenant fairness and isolation | Guard tests, `plug-test` output, morning report |
-| 10 | Demo | Scenes labelled by criterion; real `kill -9` | Video |
+| 25 | Tirion + SonarQube | Tirion writes the project (on video) **and** is the Fixer and the proof-test writer; Vortex gate in the loop; Cloud PR gate; Sonar issues and hotspots as leads for the Hunter; crew repo gate green with Sonar fixes in history (`fix(<rule>): …`) | Commit history, SonarQube project link, `tirion-result.json` per case, PR gate badge |
+| 25 | Omega | Ten agents on workflow, journaled epochs, fair queue, schedule, subagent supervisor, memory with provenance and expiry, governed and recorded browser sessions, authorizers, audit ledger, spend ledger, proof receipts, native Future AGI tracing | `runs/*.jsonl` 6 h+, checkpoint files, journal, memory file, browser session log, audit ledger verify, Future AGI trace link |
+| 20 | Work together | Best tier: every change through Tirion; push only after Vortex clean; merge only after Cloud gate + receipt; Sonar finds, Hunter proves, Tirion fixes, Sonar re-checks | Proof receipt on each PR, promotion ledger |
+| 20 | Real team would run it | Sentinel screens before anything runs; proof-first bug reports; reviews are comments only; guards in code with tests; no merge-to-main code path; budgets; honest report; multi-tenant fairness and isolation | Guard and Sentinel tests, `plug-test` output, threat model, morning report |
+| 10 | Demo | Scenes labelled by criterion; real `kill -9`; live Chromium before/after in the Night Theatre | Video |
 
 ---
 
@@ -445,3 +509,215 @@ Every JSONL line: `{ ts, ws, night, caseId, agent, stage, step, event, detail, c
 | D6 | Separate processes for API and workers | A build or Tirion session can never stall the UI | Single process (simpler, but lags under load) |
 | D7 | Multi-tenant data model from M1, OAuth in M4 | Tenancy keys are cheap early and expensive late; auth can be swapped | Single-user first, retrofit later |
 | D8 | Claude Code writes docs and plans; Tirion writes the source | Hackathon rule: Tirion is the main build tool, and the video must show it | — |
+| D9 | Screen is its own stage, before Reproduce, and fails closed | Builds run other people's code; checking first is the only order that protects the host. A visible stage also shows judges the crew is safe to leave running | Scanning after the build (too late); a sub-step of Trigger (invisible in the pipeline) |
+| D10 | Proof-first bug hunting: a new failing test or no claim | Kills false positives, which are what make teams switch bots off; the test becomes the regression test | Model-only review comments |
+| D11 | PR reviews are `COMMENT` only, typed as a literal | Approve and request-changes are a human's call; the type system makes the rule impossible to break | A runtime flag |
+| D12 | Witness on an internal Docker network, frames on disk, URLs over SSE | Chromium sees only the app; any number of viewers costs almost nothing | Streaming frames over WebSockets from the worker (couples viewers to the run) |
+| D13 | Lessons in Omega memory with provenance, expiry and proposed/confirmed status | Every recall can be explained and traced to a PR; stale or poisoned lessons fade or stay hints | A prompt file of rules (no provenance, never expires) |
+| D14 | Evidence on an orphan branch `nightcrawler/evidence` in the target fork | PR bodies can show before/after images; stays inside the allowed branch prefix; never part of a PR diff | Committing images to the fix branch (pollutes the diff) |
+
+---
+
+# Part 2: learning, bug hunting, supply-chain defence and the live view
+
+## 16. Historian: learning from merged PRs
+
+Goal: fixes and reviews that look like what this repo's maintainers already accept, and a bug hunt
+aimed where bugs actually happened before.
+
+**When.** A night-level `learn` job per repo, before that repo's cases (queue kind `learn`, priority
+just above P4). It is incremental: the journal keeps the last merged PR number read. The first night
+reads the last `learn.mergedPrs` merged PRs (default 50).
+
+**What it reads** (GitHub REST, read-only, ETags, through the token bucket):
+
+| Source | Endpoint | Used for |
+|---|---|---|
+| Merged PRs | `GET /repos/{o}/{r}/pulls?state=closed&sort=updated&direction=desc`, keep `merged_at != null` | Titles, bodies, labels, size, time to merge |
+| Files per PR | `GET /repos/{o}/{r}/pulls/{n}/files` | Which files change together; were tests added |
+| Reviews | `GET /repos/{o}/{r}/pulls/{n}/reviews` and `/pulls/{n}/comments` | What reviewers ask for |
+| Closed without merge | Same list, `merged_at == null` | Approaches that get rejected |
+| House style | `.github/pull_request_template.md`, `CONTRIBUTING.md` on the default branch | PR text format |
+
+**Two passes.**
+1. Deterministic, no model: file churn in bug-fix PRs (labels or titles with fix/bug), the share of PRs
+   that add tests, median PR size, commit-message style, common labels.
+2. A model step with `tools: []` turns PR text and review comments into lessons with a typed schema.
+   PR text is untrusted: Sentinel screens it first (§18), it is passed as quoted data, and a flagged PR
+   is skipped and reported.
+
+**Lesson** (Zod): `{ kind: "convention" | "bug_pattern" | "reviewer_preference" | "hotspot" |
+"rejected_approach", text, files[], sourcePrs[], confidence, status: "proposed" | "confirmed", expiresAt }`.
+
+**Stored in Omega memory**, one store per workspace and repo:
+- `FileMemoryStore` at `state/memory/<ws>/<repo>.json`, wrapped by
+  `createProvenanceStampingMemoryStore` (writer `historian`, source `"import"`; the PR URLs go in each
+  record's metadata) and `createExplainableMemoryStore`, so every recall can say why a lesson was shown
+  (`formatMemoryRecallExplanation`, recipe 29).
+- Records use Omega's `workspace` scope with `workspaceId`, and every agent reads through
+  `createTenantScopedMemoryStore(store, { workspaceId })`, a fail-closed view that checks every answer
+  with the same rule recall uses, so no workspace recalls another's lessons.
+- Writes pass `createMemoryWriteGate` (recipe 22), so a secret pasted into a PR never lands in memory.
+- Lessons carry `metadata.expiresAt` (default 90 days) and recall skips expired ones (recipe 32).
+
+**Agents propose, people confirm.** New lessons are `proposed`. The UI lists them, and a member can
+confirm or reject one (Omega memory promotion queue, recipe 33). Proposed lessons are hints; confirmed
+lessons are rules. Nobody waits: each night runs on whatever is there.
+
+**Where lessons are used**
+- **Fixer:** the top 5 recalled lessons for the files in play go into Tirion's prompt, with their source PRs.
+- **Hunter:** hotspots and bug patterns decide where to look first.
+- **Courier:** PR text follows the repo's template; every PR has a "Learned from" list (PR numbers, and why).
+- **Verifier:** the eval has one more question: does the fix follow the conventions it was given?
+
+---
+
+## 17. Hunter: bug hunting in PRs and in the repo
+
+Two modes, one rule: **no bug claim without proof.** A finding is `confirmed` only when a new test,
+written by Tirion, fails on the current code in the sandbox (and later passes on the fix). Anything else
+is `suspected`: reported as such, never turned into a PR.
+
+### 17.1 PR bug hunt (`pr_review` cases)
+
+Trigger: a PR opened or updated on a watched repo (signed webhook, or a poll every 10 minutes). One
+case per head SHA.
+
+1. **Screen:** Sentinel checks the PR's commits and dependency changes. Quarantine stops here.
+2. **Reproduce:** build + tests 3× on `refs/pull/<n>/merge` in Docker, no network.
+3. **Investigate (Hunter):** reads the diff, SonarQube's own analysis of that PR
+   (`api/issues/search?pullRequest=<n>`; hotspots: open question Q10), the test results and recalled
+   lessons, and lists candidate bugs.
+4. **Prove:** for each candidate (at most 3 per PR), Tirion writes one new test file in a scratch
+   worktree, and it runs in the sandbox. It fails as predicted → `confirmed`. The proof test stays in
+   our evidence; it is never pushed to the author's branch.
+5. **Deliver:** one review on the PR with `event: "COMMENT"`: line comments for confirmed findings,
+   each with the failing test output, the Sonar rule key if any, and a suggested fix; suspected
+   findings in one collapsed section. A hidden marker per finding
+   (`<!-- nightcrawler:finding:<id> -->`) means a new push never repeats a comment.
+6. **Optional** (`hunt.prs.fixSuggestions`, cut first): a draft PR from `nightcrawler/<caseId>` *into the
+   PR's branch* with Tirion's fix, so the author can take it or leave it. We never push to their branch.
+
+### 17.2 Repo bug hunt (`repo_bug` cases)
+
+When the default branch is green and budget remains, Hunter ranks leads:
+- SonarQube bugs, vulnerabilities and security hotspots on the default branch (Sonar finds, we prove);
+- Historian hotspots: the files most often touched by past bug-fix PRs;
+- pattern siblings: code that looks like a past bug fix ("PR #41 added a null check in
+  `OwnerController`; `VetController` has the same pattern without one").
+
+The top `hunt.repo.maxCandidates` (default 5) are proved as in 17.1 step 4. A confirmed bug becomes a
+normal case: **Change** (Tirion fixes it; the proof test is kept as a new regression test) → **Verify**
+(the new test passes, the full suite passes 3×, Witness, Vortex, the Cloud gate, the eval) → a draft PR
+with a **bug report**: what is wrong, where, how it was proved (failing output before, passing after),
+the PRs it learned from, and improvement notes. Leads that couldn't be proved are listed in the report
+under "Suspected, not proven", with their evidence.
+
+**Fingerprints:** `pr_review` = `pr:<n>:<headSha>`; a finding = `sha1(rule or pattern + file +
+normalized snippet)`; `repo_bug` = the finding's fingerprint, so the same bug is never reported twice
+across nights.
+
+---
+
+## 18. Sentinel: supply-chain and trojan defence
+
+Full threat model, with real incidents and sources: [`threat-model.md`](threat-model.md).
+
+The crew runs other people's code all night: builds, tests, Maven plugins, test fixtures. A commit that
+pretends to come from a maintainer, a look-alike dependency or a changed CI workflow can steal secrets
+the moment it runs. In March 2025 the compromised `tj-actions/changed-files` Action dumped CI secrets
+into build logs; in September 2025 the Shai-Hulud npm worm stole tokens from post-install scripts. So
+**nothing from a repo runs until Sentinel has looked at it**, and whatever runs never sees a secret.
+
+**Screen (stage 2 of every case).** Deterministic checks, each a journaled activity:
+
+| Check | How | Verdict when it fires |
+|---|---|---|
+| Commit identity | GitHub commit `verification.verified` and `reason`; author email not linked to any account (`author: null`); a display name equal or look-alike (edit distance ≤ 2, Unicode confusables) to a known maintainer but a different login; first-time author | `caution`; `quarantine` if a look-alike also touches a tripwire path |
+| Imposter commits | Every SHA we're asked to build, and every `uses: owner/repo@<sha>` in workflows, must be reachable from a branch or tag of that repo (checked in our bare mirror), not only from its fork network | `quarantine` |
+| Tripwire paths | Changes to `.github/workflows/**` (new `pull_request_target`, `secrets.*` inside `run:`, `curl … \| sh`, new workflow files), build wrappers (`mvnw`, `.mvn/wrapper/*` including `distributionUrl`, `gradlew`, `gradle-wrapper.jar`), new Maven plugins that run code (`exec-maven-plugin`, `maven-antrun-plugin`), new `<repository>` URLs, `package.json` lifecycle scripts, `.npmrc`, git hooks, `.vscode/tasks.json`, Dockerfiles | `caution`; `quarantine` together with an exfiltration pattern |
+| Exfiltration patterns | Added code that reads credentials or the environment (`~/.ssh`, `~/.aws`, `~/.npmrc`, `printenv`, whole-environment dumps) **and** opens a network connection; base64 blobs decoded and executed; new binaries or minified blobs in source folders | `quarantine` |
+| Secrets added | `gitleaks git` over the new commit range; values are redacted before anything is logged | `quarantine` (the report names the file and rule, never the value) |
+| Dependencies | Every added or changed coordinate → OSV `POST /v1/querybatch` (ecosystem `Maven` or `npm`): `MAL-` ids are malicious packages, CVEs are vulnerabilities. Look-alike names checked against the repo's own dependency history. Versions published less than 72 h ago wait a night (OpenSSF: most malicious packages are classified within about 3 days) | `MAL-` → `quarantine`; CVE → `caution`; too new → held |
+| Prompt injection | PR text, commit messages and changed comments run through Omega's `screenBrowserContent` | `caution`; the case's model steps lose every write tool |
+
+**Verdicts**
+- `clear`: the case continues.
+- `caution`: it continues in the strict sandbox, with the reasons on the case page and in the report.
+- `quarantine`: Reproduce, Change, Verify and Witness are `skipped`, so **nothing from the commit
+  runs**. The case becomes a `security_alert`: first in the report ("🛡️ Security"), a
+  `nightcrawler:security-review` label and one plain comment on the PR (no secret, no exploit detail),
+  and a "Needs you" entry. A member can mark a finding "expected" in the UI; that becomes an allowlist
+  entry with who and when, used from the next night.
+
+**Hardening that still holds if Sentinel misses something**
+- Builds and tests: Docker `--network none`, non-root user, `--cap-drop ALL`,
+  `--security-opt no-new-privileges`, read-only root + tmpfs, PID/CPU/memory limits, no Docker socket,
+  only the worktree (read-write) and the dependency cache (read-only) mounted, **no secrets in the
+  container's environment**.
+- Dependency download (upgrade cases only): a separate container with network, then tests offline.
+  Stretch goal: an allowlisting proxy so the download step reaches only the package registries.
+- Tirion: `--allow-network=deny`, `--shell-sandbox required`, `LocalSandbox({ inheritEnv: false })`. Its
+  diff is re-checked by the guard, and it may not touch tripwire paths at all.
+- The GitHub token lives only in the Courier's process: never in a container, Tirion's environment, a
+  prompt or a log.
+- Our own repo: GitHub Actions pinned to full commit SHAs, `npm ci` from the lockfile, install scripts
+  off where possible, secret scanning in CI, Sonar on every push.
+
+---
+
+## 19. Witness and the Night Theatre (Chromium proof, live view and player)
+
+Two things people see: proof that the app **works in a real browser**, and a live, narrated view of
+what the crew is doing and why, like watching a colleague share their screen.
+
+### 19.1 Witness (gate 3 in Verify, web apps only)
+
+- Runs for repos with a `witness:` block. Petclinic is a Spring web app, so it qualifies.
+- Per run: an internal Docker network (`docker network create --internal`, no internet), an **app**
+  container running the jar built from the case worktree, and a **browser** container (Playwright's
+  Chromium image) on the same network. Chromium can reach only `http://app:8080`. Omega's governed
+  browser enforces the same boundary in code (`allowedOrigins`), and its session recorder keeps every
+  navigation, click and read as a numbered event in a JSONL file
+  (`createRecordingBrowserSessionProvider` + `createAgentBrowserJsonlStateStore`), so a crash loses no history.
+- **Journeys** are short Playwright scripts in the crew repo (`witness/journeys/<repo>/`): find an
+  owner, add a pet, add a visit. A journey passes when its assertions pass, no request returns 5xx, and
+  no new console errors appear.
+- **Before and after.** For a bug or failing-test fix, the same journey runs on the base commit and on
+  the fix branch. Screenshots side by side: before shows the error page, after shows it working.
+- **Recording** (Playwright ≥ 1.59): `page.screencast.start({ path, onFrame, size, quality })` saves a
+  video and hands us JPEG frames; `context.tracing.start({ screenshots: true, snapshots: true })` saves
+  `trace.zip` for Playwright's trace viewer.
+- Each journey run is a journaled activity (key = case, commit, journey). After a crash it simply runs
+  again: the app container is disposable and the evidence paths don't change.
+- **Evidence** (screenshots, a short video, the trace) is pushed to the target fork's orphan branch
+  `nightcrawler/evidence` under `<caseId>/` (check-before-act by blob SHA, at most 5 MB per case), so PR
+  bodies can show the before/after images inline.
+- Not a web app, or no `witness:` block: the gate is `skipped` ("not needed for this case").
+
+### 19.2 Night Theatre (live view and player)
+
+- Every agent writes **narration events** next to its normal log lines:
+  `{ ts, ws, caseId, agent, event: "narrate", what, why, source: { type: "pr" | "sonar" | "log" | "file" | "doc" | "lesson" | "osv", ref, url, excerpt } }`.
+  Example: "Fixer → Tirion is changing `OwnerController.java` because `testShowOwner` throws a
+  NullPointerException (log line 212). Null-check style taken from PR #41."
+- The **Theatre** page, and a panel on every case page, has three columns:
+  1. the narrated steps, each with a link to its source (the "from this document, I changed this" trail);
+  2. what is happening right now: Chromium frames while Witness runs, the live diff while Tirion works
+     (a read-only `git diff --stat` of the worktree every 3 s), or test output while tests run;
+  3. the evidence so far: Sentinel verdict, Sonar results, eval, proof receipt.
+- **Player:** any finished case can be replayed from its events and saved frames, with play, pause,
+  speed and a scrubber; narration and frames stay in sync by timestamp. "Replay" in the case sidebar
+  opens it. This is the Chromium player.
+- **No lag for many viewers.** Frames are written to disk at ≤ 5 fps, 960×540, JPEG quality 60, whether
+  anyone watches or not. SSE sends only frame URLs (one stream per tab, as for logs), and the API serves
+  frames as static files. The host-wide `browserSlots` semaphore (default 2) caps Chromium runs, leased
+  fairly per workspace like cases. After a case ends, frames are thinned to one every 2 s; the video and
+  trace are kept.
+
+### 19.3 Questions for you (agents ask, nobody waits)
+
+When an agent isn't sure (two lessons disagree, a lead it couldn't prove, whether a flaky test should be
+quarantined), it records a **question** with options and the default it took, then carries on.
+Questions appear in the report and the UI; an answer becomes a confirmed lesson or an allowlist entry
+for the next night. No agent ever waits for a person.

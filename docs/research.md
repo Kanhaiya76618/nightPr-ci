@@ -1,4 +1,4 @@
-# Research notes: what is true about the tools (verified 2026-12-18)
+# Research notes: what is true about the tools (verified 2026-12-18, extended 2026-12-19)
 
 Everything here was checked against a primary source on 2026-12-18. Where something could not
 be verified it says **UNVERIFIED** and is listed in [Open questions](#open-questions). Read this
@@ -167,9 +167,74 @@ tirion -C "$WORKTREE" --prompt - \
 3. Break it live: a real `kill -9` button in the UI and a one-command `plug-test` that counts duplicate
    side effects (it must print `0 duplicates`).
 4. Honesty: the morning report leads with what went wrong.
-5. Named roles with a quality gate: six agents, each with its own Omega construct, and SonarQube as the gate.
+5. Named roles with a quality gate: ten agents, each with its own Omega construct, and SonarQube as the gate.
 6. Use the sponsors' **deep** features, not just the hello-world: Tirion's Vortex and headless JSON
-   contract; Omega's journaled epochs, fair queue, authorizers, audit ledger, proof receipts and Future AGI tracing.
+   contract; Omega's journaled epochs, fair queue, authorizers, audit ledger, proof receipts and Future AGI tracing, memory and browser sessions.
+7. Show the work: narrated steps with sources and a live Chromium view, plus proof-first bug reports
+   that teams can trust (false positives are why teams switch bots off).
+
+---
+
+## 7. Bug hunt, browser and supply-chain facts (verified 2026-12-19)
+
+### 7.1 Omega: memory, browser and worker packages
+
+| Name | Where checked | What it gives us |
+|---|---|---|
+| `@future-agi/omega-browser-tools-provider` **1.5.0** | `npm view`; `docs/public-docs/integrations/tools/browser.md` | Playwright-backed browser tools. **Experimental surface**: may change in a minor release, so pin the version. `createGovernedBrowserAgent` (tools `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`); `allowedOrigins` is an exact-origin boundary that stops navigations, redirects, subresources, fetches, popups and form posts to other origins; Chromium tested in CI; `cdpEndpoint` drives an already-running Chromium |
+| `createDrivingBrowserSessionProvider` | `packages/browser-tools-provider/src/driving-session-provider.ts:39` | A real Chromium behind Omega's browser-session contract |
+| `createRecordingBrowserSessionProvider`, `createAgentBrowserJsonlStateStore`, `runBrowserSessionConformance` | Exported from core; example `examples/docs/gaps/gap-work/browser/recording.ts`; `browser-sessions.md` | Every navigation, action, read and screenshot as a numbered event in an append-only JSONL file; sessions survive a restart; a receipt on close; with no approver, every risky step is refused |
+| `screenBrowserContent(text)` → `BrowserContentFinding[]` | `packages/core/src/harness-os/agent-browser/content-screen.ts:152`, re-exported from the core index | Deterministic flags for instructions hidden in text. We reuse it on PR text, commit messages and changed comments |
+| Memory: `FileMemoryStore`, `createMemoryRecord`, `createMemoryScopeRef`, `createTenantScopedMemoryStore`, `filterMemoryRecordsForScopeIdentity`, `createExplainableMemoryStore`, `createProvenanceStampingMemoryStore`, `formatMemoryRecallExplanation`, `recordOperationalLesson`, `createBitemporalEnvelope`, `createMemoryPromotionQueue`, `createManagedMemoryService`, `createMemoryWriteGate` | `packages/memory/src/**` (each export found); recipes 22, 25, 29, 32, 33 | `new FileMemoryStore(filePath, options?)`. Scopes: `global`, `org`, `workspace`, `agent`, `user`, `session`; identity fields `ownerId`, `orgId`, `workspaceId`, `agentId`. `createTenantScopedMemoryStore(store, identity)` (`memory-tenant-scoped-store.ts:193`) is a fail-closed view for one identity. Records: `createMemoryRecord({ scope, workspaceId, content, importance, tags, metadata })`; `store.put(record, { actor })`; `store.search({ text, scopes, limit })`; recall skips records whose `metadata.expiresAt` has passed. Provenance `source` is an enum (`runtime`, `learning`, `tool`, `conversation`, `user`, `unified-mind`, `import`, `society`, `unknown`). The write gate refuses **configured** secret patterns; unrecognised credentials can pass, so we also scrub before writing |
+| `@future-agi/omega-code-worker-adapter` **1.5.0** | `npm view`; `packages/code-worker-adapter/README.md` | `createOmegaCodeWorkerAdapterManifest`, `createOmegaCodeWorkerAdapterSubagentProfile`, `createOmegaCodeWorkerLanePolicy`: the manifest and profile that `omega delegated-work code-worker-admit` checks for an outside coding CLI (Tirion for us). Admission is evidence, not a sandbox |
+| `@future-agi/omega-gateway` **1.5.0** | `npm view` | Published; signed webhooks (recipe 62) |
+
+All of the above import from `@future-agi/omega-*` in our code; the docs and examples write `@omega/*`.
+
+### 7.2 Playwright (Witness and the live view)
+
+- `page.screencast.start({ path, onFrame, size, quality })` and `page.screencast.stop()`, added in
+  **v1.59**. `onFrame` receives `{ data, timestamp, viewportWidth, viewportHeight }` where `data` is a
+  JPEG `Buffer`; `size` is a maximum (aspect ratio kept); `quality` is 0–100; `path` saves a `.webm`
+  (VP9, any browser) or `.mp4` (AV1, Chromium only) on `stop()`; `fps` (v1.64) applies only with `path`,
+  default 25. Also `showActions`, `showOverlay`, `showChapter`. Latest version listed: **1.66**.
+  Source: [class Screencast](https://playwright.dev/docs/api/class-screencast), [release notes](https://playwright.dev/docs/release-notes).
+- Raw CDP alternative on Chromium: `context.newCDPSession(page)` then `Page.startScreencast`.
+- Official Docker image tag pattern `mcr.microsoft.com/playwright:vX.Y.Z[-noble]`: **UNVERIFIED** (Q11).
+
+### 7.3 OSV.dev (checked with live calls)
+
+- `POST https://api.osv.dev/v1/querybatch` with
+  `{"queries":[{"package":{"ecosystem":"Maven","name":"org.apache.logging.log4j:log4j-core"},"version":"2.14.1"}]}`
+  returned `{"results":[{"vulns":[{"id":"GHSA-…","modified":"…"}, …]}]}`: results in input order, ids
+  only. Details come from `GET /v1/vulns/{id}`. Maven names are `groupId:artifactId`.
+- `GET /v1/vulns/MAL-2025-2552` returned "Malicious code in io.github.leetcrunch:scribejava-core
+  (Maven)": malicious packages have `MAL-` ids (OpenSSF malicious-packages), Maven included.
+- OpenSSF says most malicious packages are classified within about 3 days, hence our 72 h cool-off for
+  brand-new versions. Sources: [querybatch](https://google.github.io/osv.dev/post-v1-querybatch),
+  [OpenSSF blog](https://openssf.org/?p=11003).
+
+### 7.4 gitleaks v8
+
+Subcommands `git`, `dir` and `stdin`; `--report-format json|csv|junit|sarif` (default json) and
+`--report-path`; exit code 1 when leaks are found (`--exit-code` changes it). The flag for scanning only
+a commit range under `git` is not confirmed (Q12). Source: [gitleaks README](https://github.com/gitleaks/gitleaks).
+
+### 7.5 GitHub
+
+- Commit `verification` object: `verified`, `reason`, `signature`, `payload`, `verified_at`. Reasons
+  include `valid`, `unsigned`, `invalid`, `unverified_email`, `not_signing_key`, `malformed_signature`,
+  `unknown_signature_type`, `gpgverify_error`, `gpgverify_unavailable`. Source:
+  [Git commits API](https://docs.github.com/en/rest/git/commits), [Commits API](https://docs.github.com/en/rest/commits/commits).
+- From GitHub's REST docs, **not re-checked this session** (check in M2): a commit's top-level `author`
+  is `null` when its email isn't linked to a GitHub account; `POST /repos/{o}/{r}/pulls/{n}/reviews`
+  takes `event` (`APPROVE`, `REQUEST_CHANGES` or `COMMENT`) and `comments[]` with `path`, `line`, `side`
+  and `body` (we only ever send `COMMENT`); merged PRs are closed PRs with a non-null `merged_at`.
+
+### 7.6 Supply-chain incidents
+
+Summarised, with sources, in [`threat-model.md`](threat-model.md) §4: tj-actions (CVE-2025-30066),
+Shai-Hulud, s1ngularity/Nx, imposter commits in fork networks, and commit identity spoofing.
 
 ---
 
@@ -187,3 +252,8 @@ Settle these on Day 1. Each is small, and each has a fallback.
 | Q6 | Does `runDueOmegaDurableTaskSchedules` accept a custom queue port, so a due night enqueues into the work queue? | Read `OmegaDurableTaskDueRunQueuePort` | Call `omegaDurableTaskScheduleDueState` ourselves and enqueue with `scheduleRunKey` as the idempotency key |
 | Q7 | Future AGI eval from TypeScript with a custom rubric | Try `agent-learning-kit` | Run the Python `agent-learning-kit` as a subprocess, or use Omega's own judges (recipe 55) |
 | Q8 | Which old petclinic commit gives real breaks under 200 lines? | Try 3 commits on Day 1 | Seed real, disclosed breaking commits in our fork |
+| Q9 | Does Omega's governed browser drive a Chromium in a separate container (`cdpEndpoint`) with `allowedOrigins` and session recording together? | Spike in M4 with petclinic on an internal network | Plain Playwright for journeys, our own JSONL step log, Omega's `screenBrowserContent` for page text |
+| Q10 | Does SonarQube Cloud's `api/hotspots/search` accept `pullRequest`, and what token does it need? | Call it on the target fork's first PR | Use `api/issues/search?pullRequest=` with bug and vulnerability types only |
+| Q11 | Which Playwright Docker image tag matches our pinned `playwright` npm version? | `docker pull` the matching tag in M4 | Our own image with `npx playwright install --with-deps chromium` |
+| Q12 | How do we limit `gitleaks git` to a commit range? | `gitleaks git --help` | Pipe `git diff <base>..<head>` into `gitleaks stdin` |
+| Q13 | Do evidence images on the `nightcrawler/evidence` branch render in PR bodies? | Post one test PR body using a raw URL with the commit SHA | Link to the UI evidence page instead of inline images |

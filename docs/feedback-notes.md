@@ -12,6 +12,14 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
   at the crash runs again"). That made the durability design much easier to get right.
 - 2026-12-18: Not obvious from the docs: how to combine a workflow checkpoint (stage level) with a
   journaled epoch (side effects inside a stage). A recipe showing both together would help.
+- 2026-12-19: Worked well: the browser docs state exactly what is supported (Chromium yes, WebKit refuses
+  `allowedOrigins`) and that the package surface is experimental. The recorded browser session (JSONL,
+  survives a restart) fits an overnight agent perfectly.
+- 2026-12-19: The browser package is published as `@future-agi/omega-browser-tools-provider`, but the
+  docs' import lines say `@omega/browser-tools-provider`, the same naming trap as core.
+- 2026-12-19: Memory has many building blocks (provenance, explainable recall, write gate, expiry,
+  promotion queue) spread over five recipes. A recipe that combines them for "learn from a team's
+  history" would save time.
 
 ## Tirion
 
