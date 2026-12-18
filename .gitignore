@@ -1,0 +1,28 @@
+# dependencies and build output
+node_modules/
+dist/
+ui/dist/
+coverage/
+*.tsbuildinfo
+
+# secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+**/secrets/**
+
+# runtime state (checkpoints, journals, queues, worktrees, caches)
+state/*
+!state/samples/
+work/
+cache/
+
+# logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+
+# local Claude Code settings
+.claude/settings.local.json
