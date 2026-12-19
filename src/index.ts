@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { SqliteOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
+import { nightOf, type LogLine } from "./log/night-log.js";
+import { deliverReport } from "./report/deliver.js";
+import { buildReport } from "./report/report.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -21,6 +25,7 @@ const USAGE = `Usage: nightcrawler <command> [options]
   stop                      ask a running crew to finish the current step and exit
   run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
   plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
+  report <ws> [night]       write the morning report to reports/<ws>/<night>.md
 
 Options: --root <dir> (default: .)  --config <file> (default: <root>/nightcrawler.yml)
          --workers <n>  --api-port <port>`;
@@ -108,6 +113,29 @@ function runNow(ws: string | undefined, repo: string | undefined, flags: Flags):
   say(`queued run-now for ${ws}/${repo}; the scheduler picks it up when the crew is running`);
 }
 
+/** Build the morning report for a workspace's night from its log and write it to reports/<ws>/<night>.md. */
+async function report(ws: string | undefined, nightArg: string | undefined, flags: Flags): Promise<void> {
+  const { paths, config } = context(flags);
+  const workspace = config.workspaces.find((w) => w.id === ws);
+  if (ws === undefined || workspace === undefined) {
+    throw new Error("usage: nightcrawler report <workspace> [YYYY-MM-DD]");
+  }
+  const night = nightArg ?? nightOf(new Date());
+  const file = paths.runLog(ws, night);
+  const lines = existsSync(file)
+    ? readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as LogLine)
+    : [];
+  const markdown = buildReport({ workspaceId: ws, night, lines, budgetUsd: workspace.budgets?.perNight.usd ?? 0, duplicates: 0 });
+  const journal = await SqliteOmegaDurableTaskJournalStore.open(paths.journal);
+  try {
+    const out = await deliverReport({ paths, journal, workspaceId: ws, night, markdown });
+    say(markdown);
+    say(`\n${out.skipped ? "already written" : "written"}: ${out.file}`);
+  } finally {
+    journal.close();
+  }
+}
+
 async function plugTest(flags: Flags): Promise<number> {
   if (flags.replay !== true) {
     throw new Error("the live plug-test needs GitHub (M3); run: nightcrawler plug-test --replay");
@@ -144,6 +172,9 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "plug-test":
       return plugTest(flags);
+    case "report":
+      await report(rest[0], rest[1], flags);
+      return 0;
     case "child":
       await child(rest[0], flags);
       return 0;

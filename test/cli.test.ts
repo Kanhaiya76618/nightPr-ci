@@ -60,6 +60,12 @@ describe("nightcrawler CLI", () => {
     expect(err.join("")).toMatch(/usage: nightcrawler run-now[\s\S]*no repo nope[\s\S]*replays\/crew-self\/nightpr-ci/);
   });
 
+  it("report writes the morning report, and refuses an unknown workspace", async () => {
+    expect(await cli("report", "petclinic-team", "2026-12-19", "--root", root, "--config", CONFIG)).toBe(0);
+    expect(out.join("")).toMatch(/Nothing needed doing tonight\.[\s\S]*written: .*reports\/petclinic-team\/2026-12-19\.md/);
+    expect(await cli("report", "nope", "--root", root, "--config", CONFIG)).toBe(1);
+  });
+
   it("plug-test without --replay explains that the live test needs GitHub", async () => {
     expect(await cli("plug-test")).toBe(1);
     expect(err.join("")).toMatch(/run: nightcrawler plug-test --replay/);
