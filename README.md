@@ -1,0 +1,84 @@
+# NightCrawler
+
+An overnight CI crew of [Omega](https://github.com/future-agi/omega) agents. While you sleep it builds your
+repos, reproduces failures, finds the commit that broke them, fixes what it safely can with **Tirion**,
+proves each fix with tests and **SonarQube**, and leaves an honest morning report. It serves many
+workspaces (teams) at once, fairly, and survives `kill -9` without repeating work.
+
+Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI). Design: [`SPEC.md`](SPEC.md),
+[`docs/architecture.md`](docs/architecture.md); verified tool facts: [`docs/research.md`](docs/research.md).
+
+## Status: milestone M1 (foundations)
+
+| Piece | Where | Omega construct |
+|---|---|---|
+| Supervisor: api, scheduler and N workers as child processes, restart with backoff, `state/host.lock`, stable worker ids, lease wait on start | `src/supervisor/` | — |
+| Fair multi-tenant case queue at `state/queue.sqlite`, `tenantId` = workspace, `idempotencyKey` = case id, 15 s lease renewed every 5 s, per-workspace caps | `src/queue/` | `createWorkQueue`, `createWorkQueueSqliteEventStore` |
+| Seven-stage case workflow with write-through checkpoints (`state/checkpoints/<ws>/<case>.json`) and resume | `src/workflow/` | `defineWorkflow`, `toolStep`, `agentStep`, `AgentWorkflowRunner` |
+| Side effects as journaled activities at `state/journal.sqlite`, workspace in the tenancy, check-before-act | `src/stages/` | `runOmegaDurableTaskEpoch`, `planOmegaDurableTaskRecovery`, `SqliteOmegaDurableTaskJournalStore` |
+| Case fingerprints (SPEC §7) | `src/store/fingerprint.ts` | — |
+| Timestamped JSONL log `runs/<ws>/<night>.jsonl` with narration events (what, why, source) | `src/log/` | — |
+| Keyless replay: recorded Detective and Tirion results in `replays/` | `src/replay/`, `replays/` | `scriptedModel` from `@future-agi/omega-core/testing` |
+
+The stages are stubs with their final shape: real journaled sub-steps and check-before-act, but they read
+a recorded case instead of Docker, Tirion and GitHub (M2 and M3). Only recorded cases run in M1.
+
+## Requirements
+
+Node 22.18 or newer. No API keys and no Docker for M1.
+
+## Run it
+
+```bash
+npm ci
+npm run build
+node dist/index.js start                                   # supervisor; Ctrl-C or `stop` ends it
+node dist/index.js run-now petclinic-team petclinic-night  # in another terminal: queue the recorded case
+node dist/index.js stop                                    # finish the current step and exit
+```
+
+Configuration is [`nightcrawler.yml`](nightcrawler.yml), validated with Zod at start-up. Secrets are named
+there by environment variable only; see [`.env.example`](.env.example).
+
+## Pull the plug (one command)
+
+```bash
+npm run plug-test
+```
+
+It starts the crew, sends a real `SIGKILL` to the whole process group while Verify is inside its
+"open draft PR" call, restarts, waits for the case to finish and counts side effects. Expected ending:
+
+```text
+Resumed case 280058eb0668 at Verify (stage 6 of 7). Skipped 5 finished stages and 13 finished steps.
+side effects: push 1, pr 1, comment 1, label 1
+duplicates: 0
+```
+
+Details for judges: [`docs/pull-the-plug.md`](docs/pull-the-plug.md).
+
+## Develop
+
+```bash
+npm test           # vitest: fingerprints, resume after a crash, per-workspace fairness
+npm run lint       # eslint
+npm run typecheck
+```
+
+## Honesty notes
+
+- The recorded case in `replays/petclinic-team/petclinic-night/` is illustrative, written for M1's replay
+  mode; it is not output from a real night. Replay mode writes GitHub effects to
+  `state/replay-github/<ws>/effects.jsonl`, never to GitHub.
+- The kill in `plug-test` is a real `SIGKILL`; the queue, checkpoints and journal are the real Omega ones.
+
+## Tools used
+
+- **Tirion** (Sonar): the main coding tool, and the crew's Fixer from M2.
+- **Omega** (Future AGI): `@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`.
+- **SonarQube Cloud**: quality gate on this repo.
+- Other tools used: **Claude Code** (planning, docs, reviews).
+
+## License
+
+Apache-2.0, see [`LICENSE`](LICENSE).

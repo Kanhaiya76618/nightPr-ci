@@ -25,6 +25,13 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19: The work queue keeps a dead worker's case until its lease window ends (30 s by default),
   even when the same worker id restarts. A call to release a dead worker's leases would make resume
   instant.
+- 2026-12-19 (M1): an expired lease stays `leased` in `list()` until something calls `lease()` or
+  `expireLeases()`. Our per-workspace cap counted only `queued` items, so a killed case was never
+  picked up again until we called `expireLeases()` before each lease. A `tenantCaps` option on
+  `createWorkQueue` would remove that wrapper.
+- 2026-12-19 (M1): a failed `activity` step is final within its epoch ("cannot replace failed with
+  started"), so a retry needs a new `epochId`. A started-but-unfinished step needs `takeOverStepIds`
+  after `planOmegaDurableTaskRecovery`. Both are right, but neither is obvious from recipe 42.
 
 ## Tirion
 
