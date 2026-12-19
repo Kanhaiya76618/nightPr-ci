@@ -34,14 +34,28 @@ export function stageTaskId(workspaceId: string, caseId: string, stage: StageNam
  * replayed from the journal. An activity journaled `started` but never finished (the process died inside it)
  * is taken over: every activity handler does its own check-before-act, so running it again is safe.
  */
-export async function runStageEpoch(ctx: CaseContext, stage: StageName, steps: readonly StageStep[]): Promise<StageEpoch> {
+export interface StageEpochOptions {
+  /** Appended to the stage's journal task id (Night Bisect: `bisect`). */
+  readonly taskSuffix?: string;
+  /** Journal epoch (default `attempt-1`); bisect uses one epoch per probe. */
+  readonly epochId?: string;
+}
+
+export async function runStageEpoch(
+  ctx: CaseContext,
+  stage: StageName,
+  steps: readonly StageStep[],
+  options: StageEpochOptions = {},
+): Promise<StageEpoch> {
   const { workspaceId, caseId } = ctx.payload;
-  const taskId = stageTaskId(workspaceId, caseId, stage);
+  const base = stageTaskId(workspaceId, caseId, stage);
+  const taskId = options.taskSuffix === undefined ? base : `${base}/${options.taskSuffix}`;
+  const epochId = options.epochId ?? STAGE_EPOCH_ID;
   const tenancy = { workspaceId };
   const agent = STAGE_AGENT[stage];
   const plan = await planOmegaDurableTaskRecovery({
     taskId,
-    epochId: STAGE_EPOCH_ID,
+    epochId,
     journal: ctx.journal,
     tenancy,
     expectedStepIds: steps.map((s) => s.id),
@@ -57,7 +71,7 @@ export async function runStageEpoch(ctx: CaseContext, stage: StageName, steps: r
   }
   const receipt = await runOmegaDurableTaskEpoch({
     taskId,
-    epochId: STAGE_EPOCH_ID,
+    epochId,
     journal: ctx.journal,
     tenancy,
     takeOverStepIds: plan.startedStepIds,

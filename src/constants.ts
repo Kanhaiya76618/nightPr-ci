@@ -37,6 +37,11 @@ export const GIT_TIMEOUT_MS = 30_000;
 /** Sentinel: hold dependency versions newer than this (OpenSSF: most malicious packages are found within ~3 days). */
 export const DEPENDENCY_COOLDOWN_HOURS = 72;
 
+/** Reproducer: one build + test run in the sandbox. */
+export const TEST_RUN_TIMEOUT_MS = 15 * 60_000;
+/** Reproducer: how many times tests run (SPEC §5). */
+export const TEST_RUNS = 3;
+
 /** plug-test: how long to wait for each phase. */
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */
