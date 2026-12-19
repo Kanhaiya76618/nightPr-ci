@@ -1,0 +1,134 @@
+import { existsSync } from "node:fs";
+import { SqliteOmegaDurableTaskJournalStore, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
+import { errorText, say, sleep } from "../cli/output.js";
+import { LEASE_RENEW_MS, WORKER_POLL_MS } from "../constants.js";
+import { NightLog } from "../log/night-log.js";
+import type { Paths } from "../paths.js";
+import { CaseQueue, type CaseLease } from "../queue/case-queue.js";
+import { loadFixture } from "../replay/fixture.js";
+import type { Config } from "../schemas/config.js";
+import { ReplayGithub, type ReplayEffect } from "../tools/replay-github.js";
+import { runCase, type CaseOutcome } from "../workflow/run-case.js";
+
+export interface WorkerOptions {
+  readonly paths: Paths;
+  readonly config: Config;
+  readonly workerId: string;
+  /** Replay GitHub's response delay (plug-test sets it so the kill lands inside a call). */
+  readonly githubLatencyMs?: number;
+}
+
+/** The step each replay GitHub effect belongs to, for the night log. */
+const EFFECT_STEP: Readonly<Record<ReplayEffect["kind"], { stage: string; step: string }>> = {
+  push: { stage: "verify", step: "push" },
+  pr: { stage: "verify", step: "open-draft-pr" },
+  comment: { stage: "deliver", step: "comment" },
+  label: { stage: "deliver", step: "add-label" },
+};
+
+/**
+ * A worker leases one case at a time from the fair queue, renews the lease every 5 s while the case runs,
+ * and settles it. SIGTERM (or state/STOP) stops it after the current stage; SIGKILL is safe too.
+ */
+export async function runWorker(options: WorkerOptions): Promise<void> {
+  const { paths, config, workerId } = options;
+  const journal = await SqliteOmegaDurableTaskJournalStore.open(paths.journal);
+  const queue = new CaseQueue({ workspaces: config.workspaces, databasePath: paths.queue });
+  const drain = new AbortController();
+  const stop = (): void => drain.abort();
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  try {
+    while (!drain.signal.aborted && !existsSync(paths.stopFile)) {
+      const lease = queue.leaseNext(workerId);
+      if (lease === undefined) {
+        await sleep(WORKER_POLL_MS);
+        continue;
+      }
+      await work(options, queue, journal, lease, drain.signal);
+    }
+  } finally {
+    queue.close();
+    journal.close();
+  }
+}
+
+async function work(
+  options: WorkerOptions,
+  queue: CaseQueue,
+  journal: OmegaDurableTaskJournalStore,
+  lease: CaseLease,
+  drain: AbortSignal,
+): Promise<void> {
+  const { payload } = lease;
+  const log = new NightLog(options.paths, payload.workspaceId);
+  const lost = new AbortController();
+  log.write({ caseId: payload.caseId, agent: options.workerId, event: "case.leased", detail: `attempt ${lease.item.attempts + 1}` });
+  const heartbeat = setInterval(() => {
+    try {
+      queue.renew(lease.leaseId);
+    } catch (error) {
+      log.write({ caseId: payload.caseId, agent: options.workerId, event: "lease.lost", detail: errorText(error) });
+      lost.abort();
+    }
+  }, LEASE_RENEW_MS);
+  let outcome: CaseOutcome;
+  try {
+    outcome = await runLeased(options, journal, log, lease, AbortSignal.any([drain, lost.signal]));
+  } catch (error) {
+    outcome = { status: "failed", error: errorText(error) };
+  } finally {
+    clearInterval(heartbeat);
+  }
+  if (!lost.signal.aborted) {
+    settle(queue, log, lease, outcome, options.workerId);
+  }
+}
+
+async function runLeased(
+  options: WorkerOptions,
+  journal: OmegaDurableTaskJournalStore,
+  log: NightLog,
+  lease: CaseLease,
+  signal: AbortSignal,
+): Promise<CaseOutcome> {
+  const { payload } = lease;
+  if (payload.replayDir === undefined) {
+    return { status: "failed", error: "live cases need Docker, Tirion and GitHub (M2/M3); only recorded cases run in M1" };
+  }
+  const github = new ReplayGithub({
+    file: options.paths.replayGithub(payload.workspaceId),
+    workspaceId: payload.workspaceId,
+    latencyMs: options.githubLatencyMs ?? 0,
+    onEffect: (effect) => {
+      const where = EFFECT_STEP[effect.kind];
+      log.write({ caseId: payload.caseId, agent: "Courier", ...where, event: "github.effect", detail: `${effect.kind} ${effect.key}` });
+    },
+  });
+  return runCase(payload, {
+    paths: options.paths,
+    journal,
+    github,
+    log,
+    fixture: loadFixture(payload.replayDir),
+    drain: signal,
+    announce: say,
+  });
+}
+
+function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: CaseOutcome, workerId: string): void {
+  const caseId = lease.payload.caseId;
+  try {
+    if (outcome.status === "succeeded") {
+      queue.complete(lease.leaseId, { caseId });
+      say(`case ${caseId} (${lease.payload.workspaceId}) finished`);
+    } else if (outcome.status === "stopped") {
+      queue.fail(lease.leaseId, "stopped by nightcrawler stop", true);
+    } else {
+      queue.fail(lease.leaseId, outcome.error ?? "failed", true);
+    }
+  } catch (error) {
+    // The lease may have expired meanwhile; the queue then hands the case to the next worker.
+    log.write({ caseId, agent: workerId, event: "lease.settle_failed", detail: errorText(error) });
+  }
+}
