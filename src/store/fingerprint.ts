@@ -25,7 +25,9 @@ export function compileSignature(error: { code: string; file: string }): string 
 
 /** Tests: the sorted, de-duplicated list of failing test ids. */
 export function testSignature(failingTests: readonly string[]): string {
-  return [...new Set(failingTests.map((t) => t.trim()).filter((t) => t.length > 0))].sort().join(",");
+  return [...new Set(failingTests.map((t) => t.trim()).filter((t) => t.length > 0))]
+    .sort((a, b) => a.localeCompare(b))
+    .join(",");
 }
 
 /** Upgrade: `groupId:artifactId@from->to`. */
