@@ -803,6 +803,33 @@ explainable recall, createMemoryWriteGate, expiresAt). Feed the top lessons into
 docs/architecture.md §20 (the guideState function with tests first, an SVG body).
 ```
 
+### M3.5: live wiring
+```
+Read AGENTS.md and SPEC.md §4, §7, §8, §9 and §10. The crew still runs recorded cases only; make it run live.
+1. A live GitHub client that implements the GitHubPort in src/tools/github-port.ts over the REST API with
+   fetch (no new dependency). It has exactly the methods the port has: fast-forward push to nightcrawler/*
+   branches only, draft PR to night-integration, comment, label, issue, review with the literal event
+   "COMMENT", and merge into night-integration only. Before every call, refuse any branch or base that is
+   not nightcrawler/* or night-integration, and refuse the target's default branch. Each call is already a
+   journaled activity with check-before-act; keep it so. Retry 5xx and secondary rate limits with backoff,
+   read ETags for GETs, and never log the token. Tests with a recorded HTTP fake: every refusal, every
+   check-before-act, and a crash between the call and the journal write gives no duplicate.
+2. Case sources: the nightly schedule from nightcrawler.yml (cron in the workspace's time zone, fair
+   across workspaces) and GitHub polling of the target repo (red checks on night-integration, new Sonar
+   issues, open PRs to review), both turning into cases on the existing fair queue, deduplicated by
+   fingerprint so the same failure never makes two cases.
+3. Secrets: load the env names nightcrawler.yml lists from the process environment (dotenv-style .env
+   read once at startup by our own small parser, no new dependency); fail fast with a plain message
+   naming the missing variable, never its value. The Sentinel's tripwires stay in front of everything.
+4. `npx nightcrawler start --live` uses the live adapters (Docker reproducer, Tirion, git, OSV, gitleaks,
+   SonarQube, GitHub) instead of the replay ones; without --live it stays on replay so tests need no keys.
+   Add `npx nightcrawler doctor` that checks each live adapter can be reached (Docker running, tirion on
+   PATH, tokens set, GitHub token can read the target and has no admin or workflows scope) and prints a
+   table.
+Tests first for: branch refusals, dedup by fingerprint, schedule fairness, missing-secret messages.
+Update the README "what works" table. Keep SonarQube checks passing and plug-test at duplicates: 0.
+```
+
 ### M4: bug hunt and Witness
 ```
 Read AGENTS.md, SPEC.md §3, §6, §8 and §12, and docs/architecture.md §17 and §19. Build the Hunter:
