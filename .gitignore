@@ -18,6 +18,8 @@ state/*
 !state/samples/
 work/
 cache/
+.nightcrawler/
+.spike/
 
 # logs and OS files
 *.log
