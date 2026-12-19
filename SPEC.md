@@ -1,4 +1,4 @@
-# NightCrawler: project spec (v3)
+# NightCrawler: project spec (v3.1)
 
 > An overnight CI crew. While you sleep it builds your repos, catches compile errors, failing tests,
 > flaky tests and broken dependency upgrades, finds the commit that broke things, fixes what it safely
@@ -14,6 +14,37 @@
 - **Read with:** [`docs/architecture.md`](docs/architecture.md) (the design) and
   [`docs/research.md`](docs/research.md) (verified facts about Omega, Tirion, SonarQube, Future AGI and
   the rules). Every coding session (Tirion or Claude Code) reads `AGENTS.md` and this file first.
+
+### What changed in v3.1 (2026-12-19, after checking the research report)
+
+Findings and sources: [`docs/research.md`](docs/research.md) §8.
+
+1. **Sonar Vortex is paid-only** (an add-on to the Enterprise or annual Team plan), so Gate 4 is now
+   the **Sonar check**: the SonarQube MCP Server's local analysis of every changed file. Tirion gets the
+   server with read-only tools to check its own work, and the Verifier runs the check itself. Vortex is
+   used only when an organization has it. If the MCP server is down, Gate 4 shows "skipped" in grey and
+   the SonarQube Cloud PR gate (Gate 5) still decides.
+2. **Both SonarQube Cloud organizations go on the free OSS plan.** On the Free plan a pull request is
+   analysed only after it's merged into main. The target fork scans with the Maven plugin
+   (`sonar-maven-plugin:sonar`).
+3. **Skills live in `.agents/skills/`**, where Tirion looks. `.claude/skills` is a link to it for
+   Claude Code.
+4. **No `--output-schema`.** Tirion refuses it with local models, so the ChangeSet comes from `git diff`
+   in the worktree.
+5. **One Playwright version: 1.65.1**, the exact version Omega's browser package depends on, with the
+   image `mcr.microsoft.com/playwright:v1.65.1-noble`. Witness journeys use plain Playwright; Omega's
+   governed browser agent is optional.
+6. **Pull-the-plug without API keys:** `npx nightcrawler plug-test --replay` uses recorded model and
+   Tirion results, because judges run the test themselves. Never cut.
+7. **Faster resume:** a 15 s lease window with 5 s heartbeats. Omega's queue keeps a dead worker's case
+   until its lease window ends (30 s by default).
+8. **Target chosen:** petclinic at `a50bfb6` (Spring Boot 3.3.5, November 2024, Java 17). Patch and minor
+   upgrades are night work; Spring Boot 4 is the major upgrade, parked with a migration plan.
+9. **Glim, the guide:** a 3D glow-worm in the corner of every page. Its seven glowing segments are the
+   case's seven stages, and it says only what the crew logged, with a link to the source
+   (`docs/architecture.md` §20, skill `guide-character`).
+10. **The 6-hour run** needs the Mac awake with the lid **open** (`caffeinate -dims`), or a small Linux
+    VM. A closed MacBook lid puts the machine to sleep even with `caffeinate`.
 
 ### What changed in v3 (2026-12-19)
 
@@ -40,9 +71,8 @@
    `SubagentSupervisor` (Tirion), pre-action authorizers, the audit ledger, the spend ledger and proof
    receipts. Imports come from `@future-agi/omega-core`. `@omega/*` names are workspace-only and
    must never be installed.
-2. **Tirion has SonarQube built into its loop ("Vortex").** The Fixer gates on Tirion's own
-   `vortex.analysis.change_status == "clean"` before anything is pushed. That's a fourth Sonar check on
-   top of the Cloud PR gate.
+2. ~~Tirion has SonarQube built into its loop ("Vortex").~~ Superseded in v3.1: Vortex is a paid
+   add-on, so Gate 4 uses the SonarQube MCP Server.
 3. **Future AGI tracing is native in Omega** (`FI_API_KEY` + `FI_SECRET_KEY`), so traceAI is optional.
    Evals use `@future-agi/agent-learning-kit` (the successor of `ai-evaluation`).
 4. **Tirion reads `AGENTS.md`** (and falls back to `CLAUDE.md`), so project rules live in `AGENTS.md`.
@@ -101,9 +131,9 @@
 
 | Points | Criterion | Judged by | Our angle |
 |---|---|---|---|
-| 25 | Use of Tirion and SonarQube | Sonar | Tirion builds the project, is the Fixer and writes every proof test; Vortex gate in the loop; Cloud PR gate; Sonar issues and hotspots drive the Hunter; visible Sonar fixes in history |
+| 25 | Use of Tirion and SonarQube | Sonar | Tirion builds the project, is the Fixer and writes every proof test; Sonar check in Tirion's loop (SonarQube MCP Server); Cloud PR gate; Sonar issues and hotspots drive the Hunter; visible Sonar fixes in history |
 | 25 | Use of Omega | Future AGI | Ten agents on real Omega constructs; checkpoints + journals; fair multi-tenant queue; memory with provenance and expiry; recorded browser sessions; no repeated work; long readable log; traces in Future AGI |
-| 20 | How the two work together | Sonar + Future AGI | Best tier: every change through Tirion; nothing pushed until Vortex is clean; nothing merges until the Cloud gate passes and an Omega proof receipt says promote; Sonar finds, Hunter proves, Tirion fixes, Sonar re-checks |
+| 20 | How the two work together | Sonar + Future AGI | Best tier: every change through Tirion; nothing pushed until the Sonar check is clean; nothing merges until the Cloud gate passes and an Omega proof receipt says promote; Sonar finds, Hunter proves, Tirion fixes, Sonar re-checks |
 | 20 | Would a real team leave it running? | WeMakeDevs | Sentinel screens before anything runs; proof-first bug reports; reviews are comments only; guards in code with tests; no merge-to-main code path; budgets; multi-tenant isolation; honest report; humans merge |
 | 10 | Demo video | WeMakeDevs | Each scene labelled with the criterion it proves; live Chromium before/after |
 
@@ -139,7 +169,7 @@ test trends, Changes/culprits, fingerprints, and pipeline-as-a-file (`nightcrawl
 1. **Night Bisect**: finds the exact breaking commit overnight; each probe is a journaled step, so a crash mid-bisect resumes at the right probe.
 2. **Explained console**: every failure gets a plain-English "Why" linked to the log lines that prove it.
 3. **Failure fingerprints across nights**: "seen 3 nights in a row", "same as case #12".
-4. **Fix with proof**: Tirion fixes; guard, tests ×3, Tirion Vortex, the SonarQube Cloud PR gate and a Future AGI eval must all pass, and an Omega proof receipt records it.
+4. **Fix with proof**: Tirion fixes; guard, tests ×3, the Sonar check, the SonarQube Cloud PR gate and a Future AGI eval must all pass, and an Omega proof receipt records it.
 5. **Auto-resume without babysitting**, with no duplicate PRs or comments.
 6. **Many teams, one crew**: fair sharing and isolation between workspaces.
 7. **Morning report** instead of a wall of red emails.
@@ -178,7 +208,7 @@ Full design with diagrams: [`docs/architecture.md`](docs/architecture.md). Summa
   **Omega memory**. **Hunter** proves bugs with failing tests. **Witness** drives Chromium through
   Omega's governed, recorded browser sessions.
 - The **Fixer** runs **Tirion headless** under Omega's **`SubagentSupervisor`** in a git worktree.
-- **Verify** gates on the guard, tests ×3, Witness (web apps), Tirion Vortex, the SonarQube Cloud PR
+- **Verify** gates on the guard, tests ×3, Witness (web apps), the Sonar check, the SonarQube Cloud PR
   gate and a Future AGI eval, then asks Omega's promotion kernel.
 - Omega traces go to **Future AGI** natively.
 
@@ -221,7 +251,7 @@ a workflow step, checkpointed when it finishes; side effects inside a stage are 
 | 3 | **Reproduce** | Build/tests in Docker with `--network none`, tests 3×. Exact failing output recorded | No (if it doesn't reproduce: "could not reproduce", report, stop) |
 | 4 | **Investigate** | Detective: classify, explain "Why" with log evidence, Night Bisect if a last-green commit exists. Hunter: find bugs and prove them with failing tests | Bisect skipped with no green baseline |
 | 5 | **Change** | Tirion writes the fix on branch `nightcrawler/<case-id>` in a worktree | Yes (report-only cases: flaky, majors, refused, infra, review-only) |
-| 6 | **Verify** | Guard re-check → build + tests 3× → Witness (web apps) → Tirion Vortex clean → push → **draft PR** to `night-integration` → SonarQube Cloud PR gate → Future AGI eval → proof receipt. One retry with feedback | Yes if no change |
+| 6 | **Verify** | Guard re-check → build + tests 3× → Witness (web apps) → Sonar check clean → push → **draft PR** to `night-integration` → SonarQube Cloud PR gate → Future AGI eval → proof receipt. One retry with feedback | Yes if no change |
 | 7 | **Deliver** | Promote (mark ready, merge into `night-integration`) or park ("Needs you"); PR review (comments only); comments and labels; report entry | No (always writes to the report) |
 
 Which stages run for each case kind: `docs/architecture.md` §5.
@@ -256,7 +286,7 @@ trigger, not from classification: `pr_review`, `repo_bug`, `security_alert`.
 | **Hunter** | Finds bugs in PRs and in the repo; has Tirion write a failing test to prove each | `ReproResult` + Sonar + lessons → `Finding[]` | `agentStep` with read-only tools; proof runs as journaled activities in `DockerSandbox` | Yes |
 | **Fixer** | Calls Tirion headless with the diagnosis | `Diagnosis` → `ChangeSet` | `SubagentSupervisor` + `createShellSubagentProfile` + `FileSubagentSessionStore` + `LocalSandbox`; Tirion admitted via `omega delegated-work code-worker-admit` | Tirion |
 | **Witness** | Runs the app and drives Chromium through journeys, before and after the fix | `ChangeSet` → `WitnessResult` (screenshots, video, trace, frames) | Omega `createGovernedBrowserAgent` (`allowedOrigins` = the app), `createRecordingBrowserSessionProvider`; journaled journeys | Optional |
-| **Verifier** | Guard re-check, tests 3×, Witness result, Vortex result, Cloud PR gate, Future AGI eval, promotion decision | `ChangeSet` → `Verdict` | Journaled activities; `createOmegaEvidenceProofReceipt`, `createPromotionLedger`, `decidePromotion` | Eval judge |
+| **Verifier** | Guard re-check, tests 3×, Witness result, Sonar check, Cloud PR gate, Future AGI eval, promotion decision | `ChangeSet` → `Verdict` | Journaled activities; `createOmegaEvidenceProofReceipt`, `createPromotionLedger`, `decidePromotion` | Eval judge |
 | **Courier** | Delivers via the allowed GitHub actions (PR text in the repo's style, reviews as comments), writes the report | `Verdict` → PR/review/issue/comment + report | `agentStep` for wording; journaled activities; authorizer + audit ledger | Yes (wording) |
 
 Handoffs are typed with Zod (`src/schemas/`). Each agent's output is checkpointed before the next agent
@@ -272,13 +302,16 @@ tirion -C "$WORKTREE" --prompt - \
   --access workspace --prompt-permission-mode fail-on-ask \
   --shell-sandbox required --allow-network=deny \
   --timeout 900 --max-model-requests 40 \
-  --output-schema @schemas/changeset.schema.json \
+  --mcp-config @"$CASE_DIR/tirion-mcp.json" \
   --extra-instructions "$(cat "$CASE_DIR/guard-rules.md")" --ephemeral
 ```
 
 - Env passed through `LocalSandbox.secretEnv` only: the model key named in our Tirion settings
-  (`TIRION_SETTINGS_PATH`) and `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD=eu`,
-  `TIRION_VORTEX_ORGANIZATION`, `TIRION_VORTEX_PROJECT`.
+  (`TIRION_SETTINGS_PATH`; a hosted model for the Fixer) and a read-only `SONARQUBE_TOKEN`.
+  `tirion-mcp.json` starts the SonarQube MCP Server (`sonarsource/sonarqube-mcp`, pinned tag) and the run
+  allows only its read-only tools (`analyze_code_snippet`, `show_rule`, `search_sonar_issues_in_projects`).
+  Write tools such as `change_sonar_issue_status` stay denied (exact `--allow-tool` syntax: open question
+  Q14). The `TIRION_VORTEX_*` variables are added only for an organization that has Vortex.
 - The prompt includes: the diagnosis, the failing output, the culprit diff (if any), the top recalled
   lessons with their source PRs, the guard rules ("don't edit existing tests", "max 200 changed lines",
   "don't touch workflows, wrappers or build plugins"), and "keep SonarQube checks passing". Repo text
@@ -286,8 +319,9 @@ tirion -C "$WORKTREE" --prompt - \
 - **Proof tests:** for a Hunter lead, Tirion gets a narrower task ("write one new test file that fails
   if and only if this bug exists; change nothing else"), and the guard refuses any diff that touches a
   non-test file.
-- Read `exit_classification`, `outcome.status`, `usage.session` (cost into the workspace ledger),
-  `structured_output` (the ChangeSet) and `vortex.analysis`. Exit `75` means the provider connection was
+- Read `exit_classification`, `outcome.status` and `usage.session` (cost into the workspace ledger).
+  The ChangeSet comes from the worktree (`git diff --numstat` against the base), never from the model's
+  own summary. No `--output-schema`: local models refuse it on turns that offer tools. Exit `75` means the provider connection was
   lost: one safe rerun.
 - After Tirion exits, the **guard re-checks the diff** no matter what Tirion said.
 
@@ -316,7 +350,7 @@ tirion -C "$WORKTREE" --prompt - \
 5. **Every side effect is logged** in `runs/<ws>/<date>.jsonl` with `caseId`, `step`, `action`, `result`, `idempotentSkip`.
 6. **Resume message** (log, UI banner, report): `Resumed case 3f9a2c1d at Verify (stage 6 of 7). Skipped 5 finished stages and 5 finished steps.`
 7. **Stop:** `nightcrawler stop` writes `state/STOP`; workers finish the current sub-step and exit. `kill -9` must also be safe: that's the real test.
-8. **Fast resume:** worker ids are stable per host (`<host>-w1`…). On start, the supervisor expires leases held by its own dead workers (`expireLeases`) so the case continues within seconds.
+8. **Fast resume:** worker ids are stable per host (`<host>-w1`…). Omega's queue frees a dead worker's case only when its lease window ends, so we use a 15 s window renewed every 5 s; a killed case continues within about 15 s, and the log says it's waiting.
 9. **`npm run plug-test`**: real `SIGKILL` mid-step, restart, wait, then count duplicates on GitHub and in the journal. Must print `duplicates: 0`.
 
 ---
@@ -410,17 +444,18 @@ A target repo may also carry `.nightcrawler.yml` on its default branch that can 
 | Tool | Used for | Notes |
 |---|---|---|
 | **Omega** | Crew, workflow checkpoints, journaled side effects, fair queue, schedule, subagent supervisor, authorizers, audit, budgets, receipts | Recipes 39, 41, 42, 43, 09, 14, 19, 52, 53, 59; names in `docs/research.md` §2 |
-| **Tirion** | Builds the project; the Fixer's worker; Vortex SonarQube checks in its loop | Headless flags in §6 and `research.md` §3 |
-| **SonarQube Cloud** | Gate on both repos; source of improvement issues; PR gate in Verify | `api/issues/search`, `api/qualitygates/project_status`, `api/ce/activity`; scan action v7 on the target |
-| **Future AGI** | Traces of every agent run (native in Omega); eval of each fix | `FI_API_KEY`, `FI_SECRET_KEY`, `OMEGA_FI_CAPTURE_CONTENT=true`, `FI_PROJECT_NAME=nightcrawler-<ws>`; evals via `@future-agi/agent-learning-kit` |
+| **Tirion** | Builds the project; the Fixer's worker; checks its own code with the SonarQube MCP Server (Vortex only if an organization has it) | Headless flags in §6; `research.md` §3 and §8 |
+| **SonarQube Cloud** (OSS plan) | Gate on both repos; source of improvement issues; PR gate in Verify | `api/issues/search`, `api/project_pull_requests/list` (match the head SHA), `api/qualitygates/project_status`; the target scans with `sonar-maven-plugin:sonar` |
+| **SonarQube MCP Server** | Gate 4: local analysis of changed files; Tirion's rule and issue lookups | Docker `sonarsource/sonarqube-mcp` (pin a tag), `SONARQUBE_TOKEN`, `SONARQUBE_ORG`; source-available licence; `analyze_code_snippet` is marked deprecated upstream |
+| **Future AGI** | Traces of every agent run (native in Omega); eval of each fix | `FI_API_KEY`, `FI_SECRET_KEY`, `OMEGA_FI_CAPTURE_CONTENT=true`, `FI_PROJECT_NAME=nightcrawler-<ws>`; evals via `@future-agi/agent-learning-kit` 0.4.1 (`EvalTemplateManager` + `Evaluator.submit`; offline `HybridEvaluator`) |
 | **GitHub** | Events, PRs, issues | Octokit; only the write actions in §8; ETags and a token bucket |
-| **Docker** | Sandbox | Omega `DockerSandbox`; on macOS keep the machine awake (`caffeinate -dimsu`) for the 6-hour run |
+| **Docker** | Sandbox | Omega `DockerSandbox` (rootful daemon only; Omega refuses rootless); on macOS keep the lid open and run `caffeinate -dims` for the 6-hour run |
 | **Discord/Slack webhook** | Morning report | Plus markdown file and UI page |
 | **Omega memory** | Historian lessons with provenance, explainable recall, write gate, expiry | `@future-agi/omega-memory`; recipes 22, 25, 29, 32, 33 |
-| **Omega browser** | Witness: governed Chromium sessions, origin allowlist, recorded events | `@future-agi/omega-browser-tools-provider` 1.5.0 (experimental surface: pin the version) |
-| **Playwright** | Journeys, screencast frames and video, trace files | `page.screencast` needs ≥ 1.59; Chromium only for live frames |
+| **Omega browser** | Witness: governed Chromium sessions, origin allowlist, recorded events | `@future-agi/omega-browser-tools-provider` 1.5.0 (experimental; depends on `playwright` 1.65.1 exactly). Optional: journeys use plain Playwright |
+| **Playwright** | Journeys, screencast frames and video, trace files | Pin **1.65.1** everywhere; image `mcr.microsoft.com/playwright:v1.65.1-noble` with `--init --ipc=host`; start `page.screencast` before `context.tracing` |
 | **OSV.dev** | Malicious (`MAL-`) and vulnerable packages | `POST https://api.osv.dev/v1/querybatch`, Maven names as `group:artifact` |
-| **gitleaks** | Secrets added in new commits | `gitleaks git` with a commit range; JSON report; exit code 1 when leaks are found |
+| **gitleaks** | Secrets added in new commits | `gitleaks git --log-opts="<base>..<head>" --redact --report-format json`; image `ghcr.io/gitleaks/gitleaks:v8.30.1`; exit 1 when leaks are found |
 
 ---
 
@@ -513,7 +548,7 @@ with SSE for live logs. Light and dark mode. Every status colour is paired with 
 3. **Case page** (main demo screen): title, status pill, big result card; meta row (type, repo,
    started, took, steps, cost, model); **pipeline graph**; selected stage panel with "Why", evidence and
    collapsible console; sidebar: Status, Changes (culprit), Console Output, Pipeline Graph, Restart from
-   Stage, Replay, Evidence, **Proof receipt**, Sonar (gate + link), **Tirion** (Vortex result, cost), Eval,
+   Stage, Replay, Evidence, **Proof receipt**, Sonar (gate + link), **Tirion** (Sonar check, cost), Eval,
    **Sentinel** (verdict + findings), **Learned from** (lessons and their PRs), **Witness** (before/after).
    Banner after a crash: "Resumed at Verify after restart: skipped 4 finished stages".
 4. **Bisect view**: commits between last green and HEAD as dots; tested ones coloured; culprit highlighted; probe log.
@@ -526,6 +561,12 @@ with SSE for live logs. Light and dark mode. Every status colour is paired with 
 9. **Security**: Sentinel verdicts per repo, quarantined commits with reasons, allowlist with who and when.
 10. **Lessons**: what Historian learned, with source PRs; confirm or reject proposed lessons; answer
     agents' questions.
+
+**Glim, the guide** (on every page): a small 3D glow-worm in the corner. Its seven body segments light
+up with the open case's stage statuses, its moods follow the crew's events, and its speech bubbles are
+narration events with source links, never made-up text. A first-visit tour walks through the
+Dashboard, a case, the Theatre and the report. A 2D version is used without WebGL or with reduced
+motion. Design: `docs/architecture.md` §20.
 
 Buttons that change things (Run now, Restart from stage, Stop, Kill worker for the demo) only write a
 control request the crew picks up. The UI never calls GitHub directly.
@@ -554,7 +595,7 @@ Ran 7h 12m unattended · 14 cases · $3.40 of $8.00 budget · 1 crash, resumed
   • Flaky: OwnerControllerTests.testProcessFind… failed 1 of 3 runs, 4th night in a row
   • PR #31 waiting for your review
 
-✅ Fixed (draft PRs: tests ×3 + Tirion Vortex clean + SonarQube gate + eval, receipt attached)
+✅ Fixed (draft PRs: tests ×3 + Sonar check clean + SonarQube gate + eval, receipt attached)
   • Compile error after commit a1b2c3d (Night Bisect found it in 6 probes) → PR #31
   • 3 dependency patch upgrades → PR #32, #33, #34
 
@@ -581,7 +622,7 @@ to MP3, attached in Discord), and a "shift handover" tone.
 |---|---|---|
 | 0:00–0:12 | Phone buzzes 6:30 AM: Discord morning report (Security and Bugs found visible) | Hook |
 | 0:12–0:40 | Tirion session building a crew piece; SonarQube gate green on `nightPr-ci`; a Sonar issue fixed in a commit | Use of Tirion + SonarQube |
-| 0:40–1:20 | **Night Theatre**, one repo bug end to end: lead from a Sonar hotspot + a lesson from PR #41 → Tirion's proof test fails → Tirion fix (narrated, with sources) → Chromium before/after → Vortex + Cloud gate + eval → draft PR with receipt | Two tools together |
+| 0:40–1:20 | **Night Theatre** (Glim's segments light up stage by stage), one repo bug end to end: lead from a Sonar hotspot + a lesson from PR #41 → Tirion's proof test fails → Tirion fix (narrated, with sources) → Chromium before/after → Sonar check + Cloud gate + eval → draft PR with receipt | Two tools together |
 | 1:20–1:55 | **Pull the plug:** real `kill -9` during Verify; restart; banner "Resumed at Verify (stage 6 of 7)"; `plug-test` prints `duplicates: 0`; Future AGI trace | Use of Omega |
 | 1:55–2:30 | Trust: Sentinel quarantines the seeded look-alike commit (nothing ran); a PR review with comments only; an edit to an existing test blocked (audit entry); two workspaces side by side | Would a real team trust it |
 | 2:30–3:00 | 6h+ `runs/` log scroll, Stage View grid, closing line | Use of Omega + demo |
@@ -601,7 +642,7 @@ nightPr-ci/
 ├─ LICENSE                    # Apache-2.0
 ├─ nightcrawler.yml           # workspaces and repos ("Jenkinsfile")
 ├─ .env.example
-├─ .claude/skills/            # project skills (Omega, Tirion worker, SonarQube gate, durability, guard, multi-tenant, report, Sentinel, bug hunt, Witness/Theatre)
+├─ .agents/skills/            # project skills read by Tirion (.claude/skills links here): Omega, Tirion worker, SonarQube gate, durability, guard, multi-tenant, report, Sentinel, bug hunt, Witness/Theatre, guide
 ├─ src/
 │  ├─ index.ts                # CLI: start | stop | run-now | restart-from <case> <stage> | replay <case> | plug-test
 │  ├─ supervisor/             # process supervisor, host lock, lease cleanup
@@ -645,16 +686,17 @@ refused; the fair queue serves workspaces by weight; a workspace at its cap gets
 a quarantined case never reaches Docker; each Sentinel check fires on its fixture and stays quiet on a
 clean commit; a `MAL-` dependency is quarantined; a secret value never reaches a log; a review can only
 be `COMMENT`; a proof test diff that touches a non-test file is refused; memory recall never returns
-another workspace's lessons; narration events carry a source.
+another workspace's lessons; narration events carry a source; Glim's state function maps events to
+segment colours and moods, and never shows text that isn't a narration event.
 
 ---
 
 ## 16. Build plan (written Fri Dec 18, updated Sat Dec 19)
 
 **Never cut:** checkpoints + resume, fingerprints + check-before-act, SonarQube gate, 6h log, morning
-report, `workspaceId` everywhere, **the Screen stage (fails closed)**.
+report, `workspaceId` everywhere, **the Screen stage (fails closed)**, **keyless `plug-test --replay`**.
 **Should (strong for scoring):** Historian lessons in the Tirion prompt and "Learned from" on PRs;
-narration events + Theatre text view; repo bug hunt with proof tests; Witness before/after screenshots.
+narration events + Theatre text view; Glim (2D first, then 3D); repo bug hunt with proof tests; Witness before/after screenshots.
 **Cut first if late:** fix-suggestion PRs into PR branches, model-driven browser exploration, frame
 scrubber in the player (keep the video), download allowlist proxy, Unicode-confusable checks, the
 lessons confirm UI, OAuth (use one admin token), bisect view, health trend, major-upgrade plans, voice
@@ -662,14 +704,15 @@ note, load test.
 
 | Day | Milestone | Done when |
 |---|---|---|
-| **Fri Dec 18 (tonight)** | M0: Setup. Install Tirion + Omega CLI; connect a model; create both Sonar projects; fork petclinic and pick the old commit; add the target's scan workflow; `tirion vortex setup`; answer open questions Q1–Q2 | `tirion vortex status` known; target PR shows a Sonar check |
-| **Sat Dec 19** | M1: Foundations (Tirion). Supervisor + workers + Omega work queue (SQLite) with workspaces; case workflow with **seven** stub stages and checkpoint saver; journaled activities; JSONL log with narration events; CLI start/stop/run-now; `plug-test` skeleton | `kill -9` mid-run → restart → resume line and `duplicates: 0` |
-| **Sun Dec 20** | M2: Real work. **Sentinel core** (identity, tripwires, exfil patterns, gitleaks, OSV; quarantine), Reproducer (DockerSandbox, 3×), Detective (classify + why + Night Bisect), Fixer (Tirion under SubagentSupervisor), guard layer (authorizers + audit). **Night: 2-hour trial** | A real failure gets a Tirion fix with Vortex clean; the seeded look-alike commit is quarantined and never runs |
-| **Mon Dec 21** | M3: Proof and delivery. Verifier (tests 3×, Cloud PR gate, eval, receipt, one retry), Courier (allowed actions incl. `postReview`, check-before-act), **Historian** (lessons into Omega memory, used in the Tirion prompt and "Learned from"), morning report, API read model + SSE, UI v1 (Dashboard, Stage View, Case page, Theatre text view). **Night: 6-hour run #1** | Report arrives; no duplicate PRs after a kill; a PR lists the PRs it learned from |
-| **Tue Dec 22** | M4: Bug hunt and polish. **Hunter** (repo mode with proof tests; PR reviews, comments only), **Witness** (app + Chromium, before/after screenshots, video, live frames in the Theatre); fix what broke overnight; second workspace (crew self); UI pipeline graph, Restart from Stage, Replay player; README + docs. **Night: 6-hour run #2 (backup)** | Judges could run it from the README; one proved bug PR with Chromium before/after |
+| **Fri Dec 18 (tonight)** | M0: Setup. Install Tirion + Omega CLI; connect a model; create both Sonar projects; fork petclinic at `a50bfb6`; add the target's scan workflow; put both SonarQube Cloud orgs on the **OSS plan**; add the SonarQube MCP Server to Tirion; answer open questions Q14–Q17 | Target PR shows a Sonar check; `tirion skills paths` lists `.agents/skills` |
+| **Sat Dec 19** | M1: Foundations (Tirion). Supervisor + workers + Omega work queue (SQLite) with workspaces; case workflow with **seven** stub stages and checkpoint saver; journaled activities; JSONL log with narration events; CLI start/stop/run-now; `plug-test` skeleton with `--replay` (no API keys) | `kill -9` mid-run → restart → resume line and `duplicates: 0` |
+| **Sun Dec 20** | M2: Real work. **Sentinel core** (identity, tripwires, exfil patterns, gitleaks, OSV; quarantine), Reproducer (DockerSandbox, 3×), Detective (classify + why + Night Bisect), Fixer (Tirion under SubagentSupervisor), guard layer (authorizers + audit). **Night: 2-hour trial** | A real failure gets a Tirion fix with the Sonar check clean; the seeded look-alike commit is quarantined and never runs |
+| **Mon Dec 21** | M3: Proof and delivery. Verifier (tests 3×, Cloud PR gate, eval, receipt, one retry), Courier (allowed actions incl. `postReview`, check-before-act), **Historian** (lessons into Omega memory, used in the Tirion prompt and "Learned from"), morning report, API read model + SSE, UI v1 (Dashboard, Stage View, Case page, Theatre text view, Glim in 2D). **Night: 6-hour run #1** | Report arrives; no duplicate PRs after a kill; a PR lists the PRs it learned from |
+| **Tue Dec 22** | M4: Bug hunt and polish. **Hunter** (repo mode with proof tests; PR reviews, comments only), **Witness** (app + Chromium, before/after screenshots, video, live frames in the Theatre); fix what broke overnight; second workspace (crew self); UI pipeline graph, Restart from Stage, Replay player, **Glim in 3D**; README + docs. **Night: 6-hour run #2 (backup)** | Judges could run it from the README; one proved bug PR with Chromium before/after |
 | **Wed Dec 23** | M5: Ship. Demo video, Sonar gate green on `main`, feedback form, X + LinkedIn posts, star Omega, submit | Submitted by 6 PM IST |
 
-**Overnight checklist:** `caffeinate -dimsu` (or a Linux VM), power plugged in, Docker running, budget
+**Overnight checklist:** lid **open** and `caffeinate -dims` (a closed lid sleeps the Mac), or a small
+Linux VM; Docker Desktop's Resource Saver off; power plugged in, Docker running, budget
 caps set, webhook tested, `git pull` on both repos, start with `nightcrawler start` and don't touch it.
 
 ---
@@ -701,10 +744,11 @@ Install @future-agi/omega-core, @future-agi/omega-sdk, @future-agi/omega-memory 
 anything from the @omega scope.
 Build milestone M1 from SPEC.md §16:
 - src/supervisor: `nightcrawler start` runs api, scheduler and N worker child processes, restarts them
-  with backoff, holds state/host.lock, uses stable worker ids, and on start expires leases held by this
-  host's dead workers.
+  with backoff, holds state/host.lock, uses stable worker ids, and on start logs "waiting for the old
+  lease to expire (<= 15 s)" while Omega's queue frees cases held by this host's dead workers.
 - src/queue: Omega createWorkQueue with createWorkQueueSqliteEventStore at state/queue.sqlite, tenantId
-  = workspaceId, idempotencyKey = case id, renewLease heartbeats, per-workspace concurrency caps.
+  = workspaceId, idempotencyKey = case id, leaseVisibilityMs 15000 with renewLease every 5 s,
+  per-workspace concurrency caps.
 - src/workflow: the seven stages (trigger, screen, reproduce, investigate, change, verify, deliver) as an
   Omega defineWorkflow run by AgentWorkflowRunner, with stub stages,
   a write-through checkpoint saver (temp file + rename) at state/checkpoints/<ws>/<case>.json and resume.
@@ -712,7 +756,9 @@ Build milestone M1 from SPEC.md §16:
   at state/journal.sqlite, with the workspace in the tenancy.
 - Fingerprint case ids per SPEC.md §7, a timestamped JSONL log in runs/<ws>/<date>.jsonl (including
   narration events with what, why and source, SPEC.md §11), and the resume message.
-- CLI: start, stop, run-now, plug-test.
+- CLI: start, stop, run-now, plug-test. `plug-test --replay` must run with no API keys and no Docker:
+  recorded model and Tirion results from replays/ plus Omega's scripted models from
+  @future-agi/omega-core/testing, a real SIGKILL mid-stage, a restart, and `duplicates: 0`.
 Add unit tests for fingerprints, resume and per-workspace fairness. Add README.md, .env.example,
 nightcrawler.yml (Zod-validated) and docs/pull-the-plug.md. Plan first, then build, commit small, and
 keep the SonarQube checks passing.
@@ -736,8 +782,9 @@ audit ledger per workspace). Write tests for every guard rule first. Keep SonarQ
 ### M3: proof and delivery
 ```
 Read AGENTS.md and SPEC.md §5 (Verify, Deliver), §7, §12 and §13. Build M3: the Verifier (guard re-check,
-tests 3x, Tirion Vortex result, push, draft PR to night-integration with check-before-act, wait for the
-SonarQube Cloud PR gate via api/ce/activity then api/qualitygates/project_status, Future AGI eval, Omega
+tests 3x, the Sonar check (SonarQube MCP Server analyze_code_snippet on every changed file, base vs
+fix), push, draft PR to night-integration with check-before-act, wait for the SonarQube Cloud PR gate
+via api/project_pull_requests/list (match the head SHA) then api/qualitygates/project_status, Future AGI eval, Omega
 proof receipt and decidePromotion, one retry with feedback), the Courier (only the GitHub actions in
 SPEC.md §8, each a journaled activity with check-before-act), the morning report, the Fastify API with a
 SQLite read model and SSE, and UI v1 (Dashboard, Stage View, Case page). Test idempotency of every
@@ -746,7 +793,8 @@ Also build the Historian from docs/architecture.md §16: read merged and rejecte
 reviews (read-only GitHub calls with ETags), extract lessons with a typed schema, and store them in
 Omega memory from @future-agi/omega-memory (FileMemoryStore per workspace and repo, provenance stamping,
 explainable recall, createMemoryWriteGate, expiresAt). Feed the top lessons into the Tirion prompt and a
-"Learned from" list into PR text, and add the Night Theatre text view (narrated steps with source links).
+"Learned from" list into PR text, and add the Night Theatre text view (narrated steps with source links) and Glim in 2D from
+docs/architecture.md §20 (the guideState function with tests first, an SVG body).
 ```
 
 ### M4: bug hunt and Witness
@@ -757,18 +805,32 @@ writes one new failing test (the guard refuses any change to a non-test file); c
 repo_bug cases or a PR review whose event is the literal "COMMENT", with a hidden marker per finding.
 Build the Witness: an internal Docker network with the app container and a Playwright Chromium container,
 journeys from witness/journeys/<repo>/, before/after screenshots, page.screencast video and JPEG frames,
-a trace.zip, and Omega's recorded browser sessions (@future-agi/omega-browser-tools-provider, pinned).
+a trace.zip, using plain Playwright 1.65.1 connected to a mcr.microsoft.com/playwright:v1.65.1-noble
+container (start page.screencast before context.tracing).
 Each journey run is a journaled activity. Serve frames as static files and send only their URLs over
 SSE; cap Chromium runs with a host-wide browserSlots semaphore. Add the replay player to the Theatre.
 Tests first for: COMMENT-only reviews, finding fingerprints, proof-test guard, browser slot fairness.
 Keep SonarQube checks passing.
 ```
 
+### M4b: Glim, the guide (3D)
+```
+Read AGENTS.md, SPEC.md §12, docs/architecture.md §20 and .agents/skills/guide-character/SKILL.md.
+Build Glim in ui/src/guide/: reuse the guideState function from M3 (pure, tested), then a 3D body with
+three and @react-three/fiber using procedural geometry only (a head with a visor and headlamp, seven
+glass-like segments whose glow follows the seven stage statuses, eye shapes for moods). Lazy-load it as
+its own chunk, cap the pixel ratio at 1.5, render on demand when idle and at most 30 fps while
+animating, stop when the tab is hidden, and fall back to the 2D SVG without WebGL or with
+prefers-reduced-motion. Bubbles show only narration events with their source links and are mirrored in
+an aria-live region. Add the five-stop first-visit tour (skip and Esc always work). Check the two new
+dependencies first (npm, maintainers, install scripts). Keep SonarQube checks passing.
+```
+
 ---
 
 ## 19. Open questions and team split
 
-Open questions with fallbacks: [`docs/research.md`](docs/research.md#open-questions) (Q1–Q13).
+Open questions with fallbacks: [`docs/research.md`](docs/research.md#open-questions) (Q1–Q17).
 
 If you're a team, split by folder: (1) supervisor/queue/workflow/stages, (2) guard/tools/tenancy and
 sentinel, (3) api/ui/theatre and witness, (4) memory/hunt, target fork, demo, report and social posts.

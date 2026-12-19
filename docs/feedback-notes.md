@@ -20,6 +20,11 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19: Memory has many building blocks (provenance, explainable recall, write gate, expiry,
   promotion queue) spread over five recipes. A recipe that combines them for "learn from a team's
   history" would save time.
+- 2026-12-19: The browser docs page says its receipt was taken on version 1.0.1, while npm has 1.5.0,
+  which depends on `playwright` 1.65.1 exactly. A version table on that page would help.
+- 2026-12-19: The work queue keeps a dead worker's case until its lease window ends (30 s by default),
+  even when the same worker id restarts. A call to release a dead worker's leases would make resume
+  instant.
 
 ## Tirion
 
@@ -30,11 +35,28 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-18: Skill discovery paths are on a reference page that isn't linked from the Skills guide.
 - 2026-12-18: Not clear from the docs whether Vortex (SonarQube in the loop) works on a free SonarQube
   Cloud organization.
+- 2026-12-19: Answered. Vortex is a paid add-on (SonarQube Cloud Enterprise or annual Team plan), not
+  on the Free or OSS plans. The hackathon page says "SonarQube checks built in", which made us plan
+  around Vortex. A free tier, or hackathon access, would let entrants use the deep integration. We use
+  the SonarQube MCP Server instead. (Also to ask on the hackathon Discord.)
+- 2026-12-19: Tirion doesn't read `.claude/skills/`, only `.tirion/skills/` and `.agents/skills/`. Repos
+  shared with Claude Code need a link or `[skills] extra_folders`. Reading `.claude/skills/` too would
+  help.
+- 2026-12-19: `--output-schema` is refused with local models on turns that offer tools. That's
+  documented, but easy to miss when planning a worker. We build our ChangeSet from `git diff` instead.
+- 2026-12-19: The exact `--allow-tool` name for an MCP tool in a headless `fail-on-ask` run isn't shown
+  with an example in the MCP page.
 
 ## SonarQube Cloud
 
 - 2026-12-18: `sonarcloud.io/web_api` returned 403 to an automated reader, so endpoint response shapes
   had to be checked by calling the API.
+- 2026-12-19: The Free plan analyses a pull request only after it's merged into main. You need the OSS
+  plan for PR analysis, and the plan names don't make that obvious.
+- 2026-12-19: The SonarQube MCP Server's `analyze_code_snippet` (local analysis with no paid add-on) is
+  marked deprecated, with no clear free replacement for checking code before a push.
+- 2026-12-19: `api/qualitygates/project_status` for a PR doesn't return the commit SHA it analysed, so
+  you need a second call (`api/project_pull_requests/list`) to know the result is current.
 
 ## Future AGI (beyond Omega)
 

@@ -9,9 +9,9 @@ details live in the files linked below.
 2. [`docs/architecture.md`](docs/architecture.md): the design (processes, crew, pipeline, durability, multi-tenancy; Part 2: Historian, Hunter, Sentinel, Witness and the Night Theatre).
    [`docs/threat-model.md`](docs/threat-model.md): what the crew defends against, and the test for each.
 3. [`docs/research.md`](docs/research.md): **verified** Omega, Tirion, SonarQube and Future AGI names. Don't use an API name that isn't there without checking the Omega repo first.
-4. Skills in `.claude/skills/` (same `SKILL.md` format Tirion uses): `omega-core`, `nightcrawler-omega`,
+4. Skills in `.agents/skills/` (Tirion reads this folder; `.claude/skills` links to it for Claude Code): `omega-core`, `nightcrawler-omega`,
    `tirion-worker`, `sonarqube-gate`, `pull-the-plug`, `guard-layer`, `multi-tenant`, `morning-report`,
-   `sentinel`, `bug-hunt`, `witness-theatre`.
+   `sentinel`, `bug-hunt`, `witness-theatre`, `guide-character`.
 
 ## Hard rules
 

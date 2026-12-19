@@ -1,4 +1,4 @@
-# Research notes: what is true about the tools (verified 2026-12-18, extended 2026-12-19)
+# Research notes: what is true about the tools (verified 2026-12-18, extended 2026-12-19; research report checked in §8)
 
 Everything here was checked against a primary source on 2026-12-18. Where something could not
 be verified it says **UNVERIFIED** and is listed in [Open questions](#open-questions). Read this
@@ -83,7 +83,7 @@ Each row below was checked against `packages/core/src` and a cookbook recipe or 
 
 Omega also ships an official agent skill, `skills/omega-core`, and a docs MCP server
 (`scripts/docs/mcp/server.mjs`, tools `search_docs`, `get_page`, `get_options`, `get_symbol`).
-We vendor the skill (see `.claude/skills/omega-core`).
+We vendor the skill (see `.agents/skills/omega-core`).
 
 ---
 
@@ -110,13 +110,13 @@ tirion -C "$WORKTREE" --prompt - \
 | Prompt | `-p/--prompt <text>`. `--prompt -` reads stdin, which is how Omega's subagent supervisor passes the task. Repeat `-p` for several turns. `--prompt @file` attaches a file |
 | Working dir | `-C DIR` / `--cd DIR` |
 | Output | `--format text\|jsonl\|result-json`. `result-json` fields: `final_text`, `outcome.status`, `exit_classification` (`success`, `incomplete`, `failure`, `permission_fail`, `structured_output_invalid`, `budget_cap`, `connection_lost`, `cancelled`), `session_id`, `usage.turn`, `usage.session` (cost), `structured_output`, **`vortex`** |
-| Structured answer | `--output-schema <JSON\|@FILE>` and `--output-schema-retries N`: Tirion returns a ChangeSet summary we validate with Zod |
+| Structured answer | `--output-schema <JSON\|@FILE>` and `--output-schema-retries N`: Tirion returns a ChangeSet summary we validate with Zod. **Not used (v3.1):** local models refuse it on turns that offer tools (§8) |
 | Exit codes | `0` ok, `1` failed or stopped short, `2` bad command, `3` unknown name, `75` provider connection lost (safe to rerun), `130` SIGINT, `143` SIGTERM or `--timeout` |
 | Unattended permissions | `--access workspace` runs reads, edits, shell, git, builds and tests in the workspace without asking. `--prompt-permission-mode fail-on-ask` refuses anything that would ask. Pre-answer rules via `[permissions] allow/ask/deny` in settings, e.g. `deny = ["Bash(git push *)"]`. Set `--access` explicitly: the first-run default can differ |
 | Model | No general `--model` flag. Use `--build-provider-profile`, `--build-base-model` or settings `[roles]` / `[model_profiles.*]`. Keys come from env through a provider profile (`authentication = { primary = { source = "environment", name = "TIRION_OPENAI_KEY" } }`). `TIRION_SETTINGS_PATH` points a worker at its own settings file |
 | Project instructions | `AGENTS.md` at repo root and in subfolders (deepest wins). Falls back to `CLAUDE.md` by default. Budget 32 KB. `TIRION.md` and `.tirion/` are **not** a thing |
-| Skills | `SKILL.md` folders; `tirion skills list\|show\|validate\|paths\|install\|create`. Discovery paths are **UNVERIFIED**: run `tirion skills paths` |
-| **SonarQube inside Tirion ("Vortex")** | `tirion vortex setup --cloud eu --organization <org> --project <key>` (token on stdin). Headless env: `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD`, `TIRION_VORTEX_ORGANIZATION`, `TIRION_VORTEX_PROJECT`. Tools: `vortex_get_guidelines` (before edits), `vortex_analyze_changes` (before completion, after repairs), `vortex_check_dependency`, `vortex_get_rule`, `vortex_get_intended_architecture`. Gate on `.vortex.analysis.scope == "task_changes" and .change_status == "clean"`. **Vortex needs a SonarQube Cloud org with it enabled (UNVERIFIED on the free plan)** |
+| Skills | `SKILL.md` folders; `tirion skills list\|show\|validate\|paths\|install\|create`. Discovery: `.tirion/skills/` or `.agents/skills/` from the workspace up to the git root, `$TIRION_HOME/user/skills/`, `[skills] extra_folders`; not `.claude/skills/` (§8) |
+| **SonarQube inside Tirion ("Vortex")** | `tirion vortex setup --cloud eu --organization <org> --project <key>` (token on stdin). Headless env: `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD`, `TIRION_VORTEX_ORGANIZATION`, `TIRION_VORTEX_PROJECT`. Tools: `vortex_get_guidelines` (before edits), `vortex_analyze_changes` (before completion, after repairs), `vortex_check_dependency`, `vortex_get_rule`, `vortex_get_intended_architecture`. Gate on `.vortex.analysis.scope == "task_changes" and .change_status == "clean"`. **Vortex is a paid add-on (Enterprise or annual Team plan), not on Free or OSS. We don't depend on it (§8)** |
 | macOS caveat | A workspace under `/tmp` or `/var` opens at its `/private/...` path. Name files relative to the workspace or `fail-on-ask` ends the run with `permission_fail` |
 | Cost | `usage.session` in `result-json`; `tirion savings --json`. Omega's spend ledger does not see this spend, so the Fixer records it in our ledger |
 | Data | Telemetry on by default (counts only); session traces off until approved. SonarQube receives full contents of analysed files |
@@ -162,14 +162,14 @@ tirion -C "$WORKTREE" --prompt - \
 ## 6. How past winners and strong entries stood out (applied to us)
 
 1. A real ops chore with a measurable result: CI breakage overnight.
-2. Evidence over claims: every fix carries a proof receipt (tests ×3, Tirion Vortex, Sonar PR gate,
+2. Evidence over claims: every fix carries a proof receipt (tests ×3, the Sonar check, Sonar PR gate,
    eval) that a reviewer can open.
 3. Break it live: a real `kill -9` button in the UI and a one-command `plug-test` that counts duplicate
    side effects (it must print `0 duplicates`).
 4. Honesty: the morning report leads with what went wrong.
 5. Named roles with a quality gate: ten agents, each with its own Omega construct, and SonarQube as the gate.
-6. Use the sponsors' **deep** features, not just the hello-world: Tirion's Vortex and headless JSON
-   contract; Omega's journaled epochs, fair queue, authorizers, audit ledger, proof receipts and Future AGI tracing, memory and browser sessions.
+6. Use the sponsors' **deep** features, not just the hello-world: Tirion's headless JSON
+   contract and MCP support; Omega's journaled epochs, fair queue, authorizers, audit ledger, proof receipts and Future AGI tracing, memory and browser sessions.
 7. Show the work: narrated steps with sources and a live Chromium view, plus proof-first bug reports
    that teams can trust (false positives are why teams switch bots off).
 
@@ -200,7 +200,7 @@ All of the above import from `@future-agi/omega-*` in our code; the docs and exa
   default 25. Also `showActions`, `showOverlay`, `showChapter`. Latest version listed: **1.66**.
   Source: [class Screencast](https://playwright.dev/docs/api/class-screencast), [release notes](https://playwright.dev/docs/release-notes).
 - Raw CDP alternative on Chromium: `context.newCDPSession(page)` then `Page.startScreencast`.
-- Official Docker image tag pattern `mcr.microsoft.com/playwright:vX.Y.Z[-noble]`: **UNVERIFIED** (Q11).
+- Official Docker image: `mcr.microsoft.com/playwright:v1.65.1-noble` exists (registry checked, §8). We pin 1.65.1.
 
 ### 7.3 OSV.dev (checked with live calls)
 
@@ -238,22 +238,72 @@ Shai-Hulud, s1ngularity/Nx, imposter commits in fork networks, and commit identi
 
 ---
 
+## 8. Research report check (2026-12-19)
+
+We commissioned a Gemini Deep Research report from [`research-brief-gemini.md`](research-brief-gemini.md)
+(58 pages, 166 citations). Every claim that changes the design was re-checked against the primary source
+on 2026-12-19. Sources: the official docs; the Omega source at commit `08f97121`; the npm registry;
+the container registries; and petclinic's git history.
+
+- **Checked:** we read the source ourselves.
+- **Report:** taken from the report, which cites a primary source; we didn't re-check it.
+- **Corrected:** the report was wrong.
+
+| Topic | Finding | Status | Source |
+|---|---|---|---|
+| Sonar Vortex | Paid add-on: "separate subscription to your SonarQube Cloud Enterprise plan or annual Team plan". "Not available" on Free; trial only via sales. Tirion carries on without it ("your prompts go ahead without it") | Checked | docs.sonarsource.com/sonarqube-cloud/administering-sonarcloud/ai-features/sonar-vortex; …/managing-subscription/subscription-plans; tirioncode.com/docs/vortex/ |
+| PR analysis plan | Free plan: PR analysis "only when the pull request is merged into the main branch". **OSS plan**: free, public repos only, unlimited PR analysis | Checked | …/analyzing-source-code/pull-request-analysis; subscription-plans |
+| SonarQube MCP Server | Image `sonarsource/sonarqube-mcp` (stdio; `SONARQUBE_TOKEN` required, `SONARQUBE_ORG` optional). `analyze_code_snippet` analyses code locally (Java included), with no Vortex entitlement needed, but is marked deprecated. `run_advanced_code_analysis` needs Vortex. Write tools exist (`change_sonar_issue_status`, `change_security_hotspot_status`, `create_webhook`). Licence: Sonar Source-Available License v1.0.1, not OSI | Checked (the tool list is partly from a page summary) | github.com/SonarSource/sonarqube-mcp-server; docs.sonarsource.com/sonarqube-mcp-server/reference/tools.md, …/environment-variables.md |
+| Tirion MCP | `[mcp.servers.<name>]` in settings, `tirion mcp add`. Headless: `--mcp-config <json\|@file>`; a required server that fails makes `--prompt` exit 1. Workspace access starts MCP calls at "ask", so `fail-on-ask` refuses them unless allowed (`--allow-tool`). A stdio server runs outside the shell sandbox | Checked | tirioncode.com/reference/extending/mcp/, /reference/automate/headless/ |
+| Tirion skills | `.tirion/skills/` or `.agents/skills/`, searched from the workspace up to the git root, plus `$TIRION_HOME/user/skills/` and `[skills] extra_folders`. `.claude/skills/` isn't searched | Checked | /reference/extending/skill-discovery/ |
+| Tirion instructions | `AGENTS.md` from the repo root down; per-folder fallback to `CLAUDE.md`; imports inside a fallback file are skipped | Checked | /reference/extending/instruction-files/ |
+| `--output-schema` | "cannot honor a schema on a turn that offers tools" for local routes (Ollama, vLLM, llama.cpp, oMLX). One repair attempt by default (`--output-schema-retries`); failures land in `structured_output_error` | Checked | /reference/automate/headless-details/, /reference/models/local-and-offline/ |
+| Tirion cost | `tirion sessions show <id> --json` → `cost.estimated_usd_micros`, token counts; local Ollama counted at $0. Exact `usage.session` keys in `result-json` not confirmed | Report | /reference/models/cost-and-usage/ |
+| Omega queue lease | `DEFAULT_LEASE_VISIBILITY_MS = 30_000`. `lease()` sweeps expired leases and then picks only `queued` items, so a restarted worker with the same id waits until its old lease expires. `renewLease` extends it | Checked | `packages/core/src/harness-os/process-queue/queue.ts:56`, `:471` |
+| Omega SQLite | The queue's SQLite store sets WAL with a 5 s default timeout; `sqlite.ts` sets WAL (journal store); the workflow store sets `busy_timeout = 5000` | Checked | `process-queue/sqlite-store.ts:81-86`, `sqlite.ts:2547`, `workflow-store.ts:389` |
+| Omega syscall table | "When absent, no check runs": a `syscallTable` without `syscallPrincipal` checks nothing | Checked | `packages/core/src/runtime.ts:1987` |
+| Omega authorizers | `composePreActionAuthorizers()` with no arguments allows everything; an authorizer that throws aborts the run | Report | cookbook 14 |
+| `DockerSandbox` | Refuses rootless Docker (`SANDBOX_DOCKER_ROOTLESS_REASON`); network `none` or `full` only, no custom networks | Checked (rootless) / Report (networks) | `packages/core/src/sandbox-network-fix.ts:29`; sandbox-options.md |
+| Memory stores | `SqliteMemoryStore` (core), `SqliteVectorMemoryStore` (memory backends, WAL) and `FileMemoryStore` all exist. Per the report, `FileMemoryStore` locks across processes and suits low contention | Checked (exist) / Report (locking) | `sqlite.ts:242`, `memory/src/backends/memory-sqlite-vector.ts:151`, `memory/src/stores/memory.ts:4041` |
+| Omega browser package | Published `@future-agi/omega-browser-tools-provider@1.5.0` depends on `playwright` **1.65.1** exactly. The report said 1.60.0 (read from a lockfile) | **Corrected** | `npm view …` and `packages/browser-tools-provider/package.json:20` |
+| Omega browser over CDP | `browser: { cdpEndpoint }` uses `connectOverCDP`. `allowedOrigins` needs Chromium started with `--enable-automation` plus proxy/WebRTC switches (exact flags not given). Recording together with `cdpEndpoint` is unconfirmed | Report | docs/public-docs/integrations/tools/browser.md, browser-options.md |
+| Playwright in Docker | `mcr.microsoft.com/playwright:v1.65.1-noble` exists (also 1.66.x). `chromium.connect` needs the same major.minor version; use `--init --ipc=host`; `run-server` has no auth, so never publish its port. Start the screencast before tracing; `fps` was added in 1.64 | Checked (tags, via the registry API) / Report (the rest) | mcr.microsoft.com/v2/playwright/tags/list; playwright.dev/docs/docker, /api/class-screencast |
+| Future AGI evals | `@future-agi/agent-learning-kit` 0.4.1 on npm (Apache-2.0). `LocalEvaluator` runs heuristics only. Custom rubrics run in the cloud via `EvalTemplateManager.createTemplate` + `Evaluator.submit` + `handle.wait`; `HybridEvaluator` + `OllamaLLM` work offline. There's a free Developer plan | Checked (npm) / Report (API) | docs.futureagi.com/reference/typescript/future-agi-agent-learning-kit |
+| Omega → Future AGI traces | `FI_API_KEY`, `FI_SECRET_KEY`, `FI_PROJECT_NAME`, `OMEGA_FI_CAPTURE_CONTENT=true`; traces appear in the Observe view. Without `FI_PROJECT_NAME`, traces split across one project per agent | Report (matches §2) | omega docs/public-docs/integrations/observability/futureagi.md |
+| GitHub reviews | `comments[]` take `path, body, line, side, start_line, start_side`. One out-of-diff line fails the whole review with 422, so parse the diff hunks and move other notes into `body` | Report | docs.github.com/en/rest/pulls/reviews |
+| GitHub tokens and polling | `author: null` when the commit email isn't linked to an account. A fine-grained PAT needs Contents, Pull requests and Issues read/write plus Metadata read, at 5,000 requests/h; give it **no Workflows permission**. A `304` reply to `If-None-Match` doesn't count against the rate limit | Report | docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api |
+| Imposter commits | There's no GitHub API for this. Fetch only `refs/heads/*` and `refs/tags/*` into a bare mirror, then run `git for-each-ref --contains <sha> refs/heads refs/tags` | Report (standard git) | — |
+| Publish times | Maven: `search.maven.org/solrsearch/select?q=g:<g>+AND+a:<a>+AND+v:<v>&core=gav&wt=json` → `response.docs[0].timestamp` (ms). Indexing lags, so treat `numFound == 0` as too new (fail closed), with a fallback to a `HEAD` request for the POM's `Last-Modified` on repo1. npm: the full packument's `time[<version>]` | Report | github.com/dependency-check/DependencyCheck/issues/7889; github.com/npm/registry docs |
+| gitleaks | `gitleaks git --log-opts="<base>..<head>" --redact --report-format json --report-path <f>`. Image `ghcr.io/gitleaks/gitleaks:v8.30.1` exists. MIT licence; v8 is in security-fixes-only mode. The GitHub Action needs a paid licence for org repos, so we use the CLI | Checked (tag) / Report (the rest) | github.com/gitleaks/gitleaks |
+| Look-alike names | `namespace-guard` 0.23.0, MIT (npm), provides `skeleton()` and `confusableDistance()`. Thresholds from research: Damerau-Levenshtein ≤ 1 for names of ≤ 5 characters, ≤ 2 for longer ones, gated by package age | Checked (npm) / Report (thresholds) | Vu et al. 2020; Neupane et al., USENIX Security 2023 |
+| petclinic history | Spring Boot version per commit: 2.7.3 `a5cbb85` (Oct 2022), 3.0.0 `dade7fc` (Dec 2022), 3.3.5 `a50bfb6` (Nov 2024), 3.4.0 `300597f`, 4.0.0 `3e1ce23` (Nov 2025), main 4.2.0 `3be767b` (Nov 2026). At `a50bfb6`: Java 17, 15 test classes. The MySQL and Postgres tests skip themselves without Docker (`@Testcontainers(disabledWithoutDocker = true)`; `assumeTrue(…isDockerAvailable())`) | Checked | spring-projects/spring-petclinic git log |
+| Run host | Closing a MacBook lid sleeps it even with `caffeinate`. `sudo pmset -a disablesleep 1` works but persists across reboots. A small DigitalOcean or Hetzner VM avoids both problems | Report (secondary sources for macOS) | — |
+| Rules | Judges run the pull-the-plug test themselves; other AI tools are allowed if listed in the README. Nothing says whether judges bring API keys, so we ship a keyless replay mode | Report | wemakedevs.org/hackathons/nightshift, /rules |
+
+**Decisions from this check:** listed in `SPEC.md` under "What changed in v3.1".
+
+---
+
 ## Open questions
 
 Settle these on Day 1. Each is small, and each has a fallback.
 
 | # | Question | How to settle | Fallback |
 |---|---|---|---|
-| Q1 | Is Tirion Vortex available on a free SonarQube Cloud org? | `tirion vortex setup …` then `tirion vortex status` | Gate on SonarQube Cloud PR gate only, and say so honestly in the README |
-| Q2 | Where does Tirion discover skills? | `tirion skills paths` | `tirion skills install .claude/skills/<name>` |
-| Q3 | `qualitygates/project_status` response for a PR | Call it on the target fork's first PR | Parse `sonar qg status --format json` |
-| Q4 | SonarQube Cloud PR analysis time for petclinic | Time the first PR | Raise the Verify wait budget, poll `ce/activity` with backoff |
-| Q5 | Can the work queue's lease visibility be short enough with `renewLease` heartbeats that a restarted host resumes within seconds? | Spike in M1: kill a worker, restart with the same `workerId`, call `expireLeases` for that host's leases | On startup, the host supervisor expires leases held by its own dead worker ids (stable ids per host) |
-| Q6 | Does `runDueOmegaDurableTaskSchedules` accept a custom queue port, so a due night enqueues into the work queue? | Read `OmegaDurableTaskDueRunQueuePort` | Call `omegaDurableTaskScheduleDueState` ourselves and enqueue with `scheduleRunKey` as the idempotency key |
-| Q7 | Future AGI eval from TypeScript with a custom rubric | Try `agent-learning-kit` | Run the Python `agent-learning-kit` as a subprocess, or use Omega's own judges (recipe 55) |
-| Q8 | Which old petclinic commit gives real breaks under 200 lines? | Try 3 commits on Day 1 | Seed real, disclosed breaking commits in our fork |
-| Q9 | Does Omega's governed browser drive a Chromium in a separate container (`cdpEndpoint`) with `allowedOrigins` and session recording together? | Spike in M4 with petclinic on an internal network | Plain Playwright for journeys, our own JSONL step log, Omega's `screenBrowserContent` for page text |
-| Q10 | Does SonarQube Cloud's `api/hotspots/search` accept `pullRequest`, and what token does it need? | Call it on the target fork's first PR | Use `api/issues/search?pullRequest=` with bug and vulnerability types only |
-| Q11 | Which Playwright Docker image tag matches our pinned `playwright` npm version? | `docker pull` the matching tag in M4 | Our own image with `npx playwright install --with-deps chromium` |
-| Q12 | How do we limit `gitleaks git` to a commit range? | `gitleaks git --help` | Pipe `git diff <base>..<head>` into `gitleaks stdin` |
-| Q13 | Do evidence images on the `nightcrawler/evidence` branch render in PR bodies? | Post one test PR body using a raw URL with the commit SHA | Link to the UI evidence page instead of inline images |
+| Q1 | ~~Is Vortex available on a free SonarQube Cloud org?~~ **Closed: no, it's a paid add-on (§8).** | — | Gate 4 = SonarQube MCP Server check; Gate 5 stays required |
+| Q2 | ~~Where does Tirion discover skills?~~ **Closed: `.agents/skills/` or `.tirion/skills/` (§8).** | — | `[skills] extra_folders` |
+| Q3 | `qualitygates/project_status` response for a PR | Call it on the target fork's first PR (shape from the report in `sonarqube-gate` skill) | Parse `sonar qg status --format json` |
+| Q4 | SonarQube Cloud PR analysis time for petclinic | Time the first PR | Raise the Verify wait budget; poll `project_pull_requests/list` with backoff |
+| Q5 | ~~Can a restarted worker take its case back at once?~~ **Answered: no, it waits for the lease window (§8).** | — | `leaseVisibilityMs: 15000` + `renewLease` every 5 s |
+| Q6 | ~~Does `runDueOmegaDurableTaskSchedules` take a custom queue port?~~ **Answered (report): yes, `OmegaDurableTaskDueRunQueuePort`.** | Confirm the type in M1 | Call `omegaDurableTaskScheduleDueState` ourselves |
+| Q7 | ~~Future AGI eval from TypeScript with a custom rubric?~~ **Answered: `agent-learning-kit` 0.4.1, cloud templates (§8).** | Confirm the `evalType`/`outputType` enum values in the installed `.d.ts` | Offline `HybridEvaluator` + `OllamaLLM` |
+| Q8 | Which petclinic commit gives real breaks under 200 lines? **Narrowed: start at `a50bfb6` (Boot 3.3.5).** | See Q16 | Seed real, disclosed breaking commits in our fork |
+| Q9 | Omega governed browser + `cdpEndpoint` + recording together? **Partly answered: CDP works, needs `--enable-automation` and extra switches; recording unconfirmed.** | Optional spike in M4 | **Decided:** Witness uses plain Playwright |
+| Q10 | ~~Does `api/hotspots/search` accept `pullRequest`?~~ **Answered (report): yes, Browse permission; endpoint marked deprecated.** | — | `api/issues/search` with bug and vulnerability types |
+| Q11 | ~~Which Playwright image tag?~~ **Closed: `mcr.microsoft.com/playwright:v1.65.1-noble` (§8).** | — | — |
+| Q12 | ~~How to limit `gitleaks git` to a range?~~ **Answered: `--log-opts="<base>..<head>"` (§8).** | Confirm with `gitleaks git --help` | `git diff <range>` piped to `gitleaks stdin` |
+| Q13 | Do evidence images on `nightcrawler/evidence` render in PR bodies? **Partly: pin raw URLs to the commit SHA, not the branch.** | Post one test PR body | Link to the UI evidence page |
+| Q14 | What is the exact `--allow-tool` name for an MCP tool in a headless `fail-on-ask` run (e.g. the SonarQube server's `analyze_code_snippet`)? | `tirion --help`, `tirion mcp --help`, one trial run | Tirion runs without the MCP server; the Verifier's Gate 4 check still runs |
+| Q15 | Does `analyze_code_snippet` work with an OSS-plan user token, and how long does it take per file? | One call from the Verifier spike | Gate 4 shows `skipped`; Gate 5 decides |
+| Q16 | Which patch and minor upgrades from `a50bfb6` break the build or tests within 200 lines? | Day-1 trial in `DockerSandbox`: Boot 3.3.5 → latest 3.3.x, then → 3.4.x, run `./mvnw -B test` | Seed real, disclosed breaking commits |
+| Q17 | Does Claude Code still load skills through the `.claude/skills` link, and does `tirion skills paths --json` list `.agents/skills`? | `/skills` in Claude Code; `tirion skills paths --json` | Point Tirion at the folder with `[skills] extra_folders` |
