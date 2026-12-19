@@ -41,6 +41,7 @@ if (!existsSync(marker)) {
   }
   effect("comment", `1#<!-- nightcrawler:${caseId}:report -->`);
   effect("label", "1#nightcrawler");
+  effect("merge", `night-integration<-abc`);
   log("case.resumed", { detail: `Resumed case ${caseId} at Verify (stage 6 of 7).` });
   log("case.completed");
   const timer = setInterval(() => {

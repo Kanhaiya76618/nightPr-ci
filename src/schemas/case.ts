@@ -76,7 +76,12 @@ export const ReplayCaseSchema = z.strictObject({
       results: z.record(z.string(), z.enum(["good", "bad"])),
     })
     .optional(),
-  verify: z.strictObject({ runs: z.array(TestRunSchema).min(1) }),
+  verify: z.strictObject({
+    runs: z.array(TestRunSchema).min(1),
+    /** Recorded Gate 4 and Gate 5 answers; without them the gates are `skipped` and `timed_out`. */
+    sonar: z.strictObject({ status: z.enum(["passed", "failed", "skipped"]), reason: z.string() }).optional(),
+    cloudGate: z.strictObject({ status: z.enum(["passed", "failed", "timed_out"]), reason: z.string() }).optional(),
+  }),
 });
 export type ReplayCase = z.infer<typeof ReplayCaseSchema>;
 

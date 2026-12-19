@@ -15,6 +15,7 @@ import type { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import type { ReplayFixture } from "../replay/fixture.js";
 import { replayPorts } from "../replay/ports.js";
+import { openLessonStore, recallLessons } from "../memory/lessons.js";
 import type { CasePayload } from "../schemas/case.js";
 import { STAGE_AGENT, type CaseContext, type CasePorts } from "../stages/context.js";
 import type { GithubPort } from "../tools/github-port.js";
@@ -58,36 +59,11 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
     deps.log.write({ caseId, agent: "worker", event: "case.already_finished", idempotentSkip: true, resumed: true });
     return { status: "succeeded" };
   }
-  const ctx: CaseContext = {
-    ...deps,
-    payload,
-    ports: deps.ports ?? replayPorts(deps.fixture),
-    audit: openAuditLedger(deps.paths, workspaceId),
-    policy: deps.policy ?? DEFAULT_GUARD_POLICY,
-    flags: { untrustedText: saved === undefined ? false : savedUntrusted(saved) },
-    resumed: saved !== undefined,
-  };
+  const ctx = buildContext(payload, deps, saved);
   const message = saved === undefined ? undefined : await announceResume(ctx, saved, deps.announce);
-
-  // Replay mode: the Detective's model is Omega's scripted model answering with the recorded diagnosis.
-  const providers = new ProviderRegistry().register(
-    scriptedModel({ id: REPLAY_DETECTIVE_MODEL, turns: [JSON.stringify(deps.fixture.detective)] }),
-  );
-  const tools = new ToolRegistry();
-  for (const t of stageTools(ctx)) {
-    tools.register(t);
-  }
   const detective = detectiveSpec(REPLAY_DETECTIVE_MODEL);
-  // Every tool call a model makes passes the guard: default deny, our rules, the workspace's audit ledger.
-  const preActionAuthorizer = createGuardAuthorizer({
-    workspaceId,
-    allowedTools: DETECTIVE_TOOLS,
-    policy: ctx.policy,
-    audit: ctx.audit,
-    isUntrusted: () => ctx.flags.untrustedText,
-  });
   const runner = new AgentWorkflowRunner({
-    runtime: new OmegaRuntime({ providers, tools, preActionAuthorizer }),
+    runtime: caseRuntime(ctx, deps.fixture),
     journal: false, // our journaled epochs inside each stage are the journal (docs/research.md §2, limit 5)
     agents: [detective],
     onEvent: (event) => onWorkflowEvent(ctx, file, event),
@@ -102,6 +78,42 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
     ? await runner.run(workflow, input)
     : await runner.resume(workflow, input, { checkpoint: saved.checkpoint });
   return settle(ctx, out, message, deps.drain);
+}
+
+function buildContext(payload: CasePayload, deps: RunCaseDeps, saved: SavedCheckpoint | undefined): CaseContext {
+  const { workspaceId } = payload;
+  return {
+    ...deps,
+    payload,
+    ports: deps.ports ?? {
+      ...replayPorts(deps.fixture),
+      recallLessons: (query: string) => recallLessons(openLessonStore(deps.paths, workspaceId, payload.repo), query),
+    },
+    audit: openAuditLedger(deps.paths, workspaceId),
+    policy: deps.policy ?? DEFAULT_GUARD_POLICY,
+    flags: { untrustedText: saved === undefined ? false : savedUntrusted(saved) },
+    resumed: saved !== undefined,
+  };
+}
+
+/** The case's Omega runtime: the stage tools, the Detective's model, and the guard on every model tool call. */
+function caseRuntime(ctx: CaseContext, fixture: ReplayFixture): OmegaRuntime {
+  // Replay mode: the Detective's model is Omega's scripted model answering with the recorded diagnosis.
+  const providers = new ProviderRegistry().register(
+    scriptedModel({ id: REPLAY_DETECTIVE_MODEL, turns: [JSON.stringify(fixture.detective)] }),
+  );
+  const tools = new ToolRegistry();
+  for (const t of stageTools(ctx)) {
+    tools.register(t);
+  }
+  const preActionAuthorizer = createGuardAuthorizer({
+    workspaceId: ctx.payload.workspaceId,
+    allowedTools: DETECTIVE_TOOLS,
+    policy: ctx.policy,
+    audit: ctx.audit,
+    isUntrusted: () => ctx.flags.untrustedText,
+  });
+  return new OmegaRuntime({ providers, tools, preActionAuthorizer });
 }
 
 async function announceResume(ctx: CaseContext, saved: SavedCheckpoint, announce?: (line: string) => void): Promise<string> {

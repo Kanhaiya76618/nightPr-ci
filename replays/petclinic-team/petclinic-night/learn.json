@@ -1,0 +1,35 @@
+{
+  "pulls": [
+    {
+      "number": 41,
+      "title": "Fix owner telephone validation",
+      "body": "Validate the telephone with annotations on Owner instead of in the controller.",
+      "merged": true,
+      "labels": ["bug"],
+      "files": [
+        { "path": "src/main/java/org/springframework/samples/petclinic/owner/Owner.java", "added": 3, "removed": 1, "status": "modified" },
+        { "path": "src/test/java/org/springframework/samples/petclinic/owner/OwnerValidationTests.java", "added": 20, "removed": 0, "status": "added" }
+      ],
+      "reviews": ["Please keep validation on the entity, like the other forms."]
+    },
+    {
+      "number": 38,
+      "title": "Fix blank owner city",
+      "body": "Reject a blank city with @NotBlank.",
+      "merged": true,
+      "labels": ["bug"],
+      "files": [{ "path": "src/main/java/org/springframework/samples/petclinic/owner/Owner.java", "added": 1, "removed": 0, "status": "modified" }],
+      "reviews": []
+    },
+    {
+      "number": 36,
+      "title": "Validate phone in OwnerController",
+      "body": "Adds an if-check in the controller.",
+      "merged": false,
+      "labels": [],
+      "files": [{ "path": "src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java", "added": 8, "removed": 0, "status": "modified" }],
+      "reviews": ["We validate on the entity, not in controllers."]
+    }
+  ],
+  "reply": "{\"lessons\":[{\"kind\":\"convention\",\"text\":\"Owner telephone and fields are validated with annotations on the Owner entity\",\"files\":[\"src/main/java/org/springframework/samples/petclinic/owner/Owner.java\"],\"sourcePrs\":[41,38],\"confidence\":0.8},{\"kind\":\"rejected_approach\",\"text\":\"Validation checks inside OwnerController were rejected\",\"files\":[\"src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java\"],\"sourcePrs\":[36],\"confidence\":0.7}]}"
+}

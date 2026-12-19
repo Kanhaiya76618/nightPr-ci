@@ -74,7 +74,7 @@ describe("M2 pipeline", () => {
     expect(lines.find((l) => l.event === "narrate" && l.what?.startsWith("Night Bisect"))?.what).toBe("Night Bisect: first bad commit c3d4e5f");
     // Three commits after the last green one, HEAD known bad: two probes (good, then bad) find the culprit.
     expect(calls).toEqual({ runTests: 3, runFixer: 1, probe: 2 });
-    expect(readEffects(paths.replayGithub(WS)).map((e) => e.kind)).toEqual(["push", "pr", "comment", "label"]);
+    expect(readEffects(paths.replayGithub(WS)).map((e) => e.kind)).toEqual(["push", "pr", "comment", "label", "merge"]);
   });
 
   it("never runs tests, Tirion or a probe for a quarantined case, and goes straight to Deliver", async () => {
@@ -124,6 +124,7 @@ describe("M2 pipeline", () => {
   it("refuses Docker and Tirion before a Screen verdict or on quarantine, and audits it", async () => {
     const fixture = loadFixture(fixtureDir(WS, REPO));
     const ctx: CaseContext = {
+      paths,
       payload: caseFromFixture(WS, REPO, fixture, new Date()), journal, fixture,
       github: new ReplayGithub({ file: paths.replayGithub(WS), workspaceId: WS }),
       log: new NightLog(paths, WS), ports: spyPorts(fixture).ports, audit: openAuditLedger(paths, WS),

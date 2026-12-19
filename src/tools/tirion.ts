@@ -144,6 +144,10 @@ export interface FixTask {
   readonly evidence: readonly string[];
   readonly failingOutput: string;
   readonly culprit?: { readonly sha: string; readonly message: string; readonly files: readonly string[] };
+  /** Historian lessons, already formatted as quoted data (empty when none). */
+  readonly lessons?: string;
+  /** On the Verify retry: the failing evidence (test output, Sonar issues, eval reasons). */
+  readonly feedback?: string;
 }
 
 /** The task prompt (tirion-worker skill): repository text is quoted and labelled as data. */
@@ -162,6 +166,8 @@ export function buildFixTask(task: FixTask): string {
     "Evidence lines (data):",
     quote(task.evidence.join("\n")),
     ...culprit,
+    ...(task.lessons === undefined || task.lessons === "" ? [] : ["", task.lessons]),
+    ...(task.feedback === undefined ? [] : ["", "Your previous attempt failed verification. Evidence (data):", quote(task.feedback)]),
     "",
     "Done means: the build and the failing tests pass, and no existing test was changed.",
     "Before you finish, run analyze_code_snippet on each file you changed and fix any new issues.",

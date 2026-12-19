@@ -66,12 +66,33 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
         arguments: { verdict: VERDICT, outcome: OUTCOME, diagnosis: "{{nodes.bisect.content.diagnosis}}", culpritSha: "{{nodes.bisect.content.culpritSha}}" },
       }),
       toolStep("verify", "nc_verify", {
-        arguments: { verdict: VERDICT, headSha: "{{nodes.change.content.headSha}}", diffLines: "{{nodes.change.content.diffLines}}" },
+        arguments: {
+          verdict: VERDICT,
+          headSha: "{{nodes.change.content.headSha}}",
+          learnedFrom: "{{nodes.change.content.learnedFrom}}",
+          lessons: "{{nodes.change.content.lessons}}",
+          suspectFiles: "{{nodes.change.content.suspectFiles}}",
+        },
       }),
-      toolStep("deliver", "nc_deliver", { arguments: { verdict: VERDICT, outcome: OUTCOME, prNumber: "{{nodes.verify.content.prNumber}}" } }),
+      toolStep("deliver", "nc_deliver", {
+        arguments: {
+          verdict: VERDICT,
+          outcome: OUTCOME,
+          prNumber: "{{nodes.verify.content.prNumber}}",
+          promotion: "{{nodes.verify.content.promotion}}",
+          cloudGatePassed: "{{nodes.verify.content.cloudGatePassed}}",
+          headSha: "{{nodes.verify.content.headSha}}",
+          gates: "{{nodes.verify.content.gates}}",
+        },
+      }),
       outputStep("final", { inputFrom: "nodes.deliver.content" }),
     ],
-    edges: [
+    edges: caseEdges(),
+  }).workflow;
+}
+
+function caseEdges(): AgentWorkflowEdge[] {
+  return [
       next("input", "trigger"),
       next("trigger", "screen"),
       when("screen", "reproduce", "verdict", "quarantine", true),
@@ -83,8 +104,7 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
       next("change", "verify"),
       next("verify", "deliver"),
       next("deliver", "final"),
-    ],
-  }).workflow;
+  ];
 }
 
 /** The stage tools and the Detective's read-only tool for one case. They close over the case context. */
@@ -95,7 +115,7 @@ export function stageTools(ctx: CaseContext): ToolDefinition[] {
     tool("nc_reproduce", "Reproduce: build and tests x3 in the sandbox", (args) => reproduce(ctx, args)),
     tool("nc_investigate", "Investigate: typed diagnosis and Night Bisect", (args) => investigate(ctx, args)),
     tool("nc_change", "Change: Tirion writes the fix in a worktree", (args) => change(ctx, args)),
-    tool("nc_verify", "Verify: guard, tests x3, push, draft PR", (args) => verify(ctx, args)),
+    tool("nc_verify", "Verify: guard, tests x3, Sonar check, draft PR, Cloud gate, eval, promotion", (args) => verify(ctx, args)),
     tool("nc_deliver", "Deliver: comment, label, report entry", (args) => deliver(ctx, args)),
     {
       name: "nc_read_failing_output",

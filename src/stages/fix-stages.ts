@@ -1,13 +1,13 @@
 import type { JsonObject } from "@future-agi/omega-core";
-import { guardCheck } from "../guard/audit.js";
 import { checkChangeSet } from "../guard/rules.js";
 import { nightBisect } from "../investigate/bisect.js";
 import { ChangeSetSchema, DiagnosisSchema, type CaseKind, type Diagnosis } from "../schemas/case.js";
 import { caseBranch } from "../tools/github-port.js";
 import { buildFixTask } from "../tools/tirion.js";
+import { LessonSchema, learnedFrom, lessonsForPrompt, type Lesson } from "../memory/lessons.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch } from "./stage-epoch.js";
-import { narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
 
 /** Case kinds that never get a code change (docs/architecture.md §5). */
 const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error", "pr_review", "security_alert", "unknown"]);
@@ -63,9 +63,10 @@ export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObj
   await requireScreened(ctx, "change", args, "run_tirion");
   const diagnosis = parseDiagnosis(optString(args["diagnosis"]));
   const culprit = ctx.ports.bisect?.commits.find((c) => c.sha === optString(args["culpritSha"]));
+  const lessons = await recallFor(ctx, `${diagnosis.why} ${(culprit?.files ?? []).join(" ")}`);
   const task = buildFixTask({
     title: ctx.payload.title, kind: ctx.payload.kind, why: diagnosis.why, evidence: diagnosis.evidence,
-    failingOutput: ctx.ports.failingOutput, ...(culprit === undefined ? {} : { culprit }),
+    failingOutput: ctx.ports.failingOutput, ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons),
   });
   const epoch = await runStageEpoch(ctx, "change", [
     {
@@ -85,15 +86,32 @@ export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObj
   const branch = caseBranch(ctx.payload.caseId);
   const violations = checkChangeSet(changeSet, branch, ctx.policy);
   const diffLines = changeSet.files.reduce((n, f) => n + f.added + f.removed, 0);
-  for (const violation of violations.length === 0 ? [undefined] : violations) {
-    await guardCheck(ctx.audit, { workspaceId: ctx.payload.workspaceId, principal: "Fixer", action: "diff_recheck", resource: `case:${ctx.payload.caseId}`, violation });
-  }
+  await auditDiffRecheck(ctx, violations);
   if (violations.length > 0) {
     const why = `guard refused Tirion's diff: ${violations.map((v) => `${v.rule}${v.path === undefined ? "" : ` (${v.path})`}`).join(", ")}`;
     narrate(ctx, "change", "Fix parked for a person", why, "guard/diff_recheck");
     return output("change", "needs_person", why, epoch, none);
   }
   const why = `Tirion changed ${changeSet.files.length} file(s), ${diffLines} lines, for: ${diagnosis.why}`;
-  narrate(ctx, "change", `Fix written on ${branch}`, why, "tirion-result.json");
-  return output("change", "done", why, epoch, { headSha: changeSet.headSha, diffLines });
+  const first = lessons[0];
+  narrate(ctx, "change", `Fix written on ${branch}`, why,
+    first === undefined ? "tirion-result.json" : { type: "lesson", ref: `PR #${first.sourcePrs.join(", #")}`, excerpt: first.text });
+  return output("change", "done", why, epoch, {
+    headSha: changeSet.headSha,
+    diffLines,
+    learnedFrom: learnedFrom(lessons),
+    lessons: JSON.stringify(lessons),
+    suspectFiles: JSON.stringify(culprit?.files ?? []),
+  });
+}
+
+/** Top lessons from the Historian's memory; none when the store is empty or unavailable. */
+async function recallFor(ctx: CaseContext, query: string): Promise<Lesson[]> {
+  const found = (await ctx.ports.recallLessons?.(query)) ?? [];
+  return found.map((l) =>
+    LessonSchema.parse({
+      kind: l.kind, text: l.text, files: l.files, sourcePrs: l.sourcePrs, confidence: l.confidence, status: l.status,
+      ...(l.expiresAt === undefined ? {} : { expiresAt: l.expiresAt }),
+    }),
+  );
 }

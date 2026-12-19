@@ -32,7 +32,7 @@ describe("runPlugTest (against a fake crew)", () => {
       ok: true,
       caseId: "280058eb0668",
       resumeLine: "Resumed case 280058eb0668 at Verify (stage 6 of 7).",
-      effects: { push: 1, pr: 1, comment: 1, label: 1 },
+      effects: { push: 1, pr: 1, comment: 1, label: 1, merge: 1 },
       duplicates: 0,
       problems: [],
     });

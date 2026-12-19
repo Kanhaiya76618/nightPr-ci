@@ -2,10 +2,14 @@ import type { OmegaAuditLogStore, OmegaDurableTaskJournalStore } from "@future-a
 import type { GuardPolicy } from "../guard/rules.js";
 import type { ProbeResult } from "../investigate/bisect.js";
 import type { NightLog } from "../log/night-log.js";
+import type { Paths } from "../paths.js";
 import type { ReplayFixture } from "../replay/fixture.js";
 import type { BisectCommit, CasePayload, ChangeSet, StageName, TestRun, TirionResult } from "../schemas/case.js";
 import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/types.js";
 import type { GithubPort } from "../tools/github-port.js";
+import type { Lesson } from "../memory/lessons.js";
+import type { SonarCheckResult } from "../verify/sonar-check.js";
+import type { CloudGateResult } from "../verify/sonar-cloud.js";
 
 /**
  * The outside world a case touches, behind ports: replay mode answers from `replays/`, live mode uses Docker,
@@ -24,6 +28,14 @@ export interface CasePorts {
   /** Tirion in the case worktree, then the ChangeSet read from git. */
   readonly runFixer: (task: string) => Promise<TirionResult>;
   readonly readChangeSet: () => Promise<ChangeSet>;
+  /** Verify: build + tests on the fix, run `n`. */
+  readonly runVerifyTests: (n: number) => Promise<TestRun>;
+  /** Gate 4: the SonarQube MCP Server's analysis of the changed files, base vs fix. */
+  readonly sonarCheck: (changeSet: ChangeSet) => Promise<SonarCheckResult>;
+  /** Gate 5: the SonarQube Cloud PR gate at this head SHA. */
+  readonly cloudGate: (prNumber: number, headSha: string) => Promise<CloudGateResult>;
+  /** Historian lessons for a query (Omega memory, tenant-scoped). */
+  readonly recallLessons?: (query: string) => Promise<readonly Lesson[]>;
 }
 
 /** Per-run flags set by Screen and read by the guard (rebuilt from the checkpoint on resume). */
@@ -33,6 +45,7 @@ export interface CaseFlags {
 
 /** Everything a stage needs for one case. Rebuilt on every run, so nothing here survives a crash. */
 export interface CaseContext {
+  readonly paths: Paths;
   readonly payload: CasePayload;
   readonly journal: OmegaDurableTaskJournalStore;
   readonly github: GithubPort;

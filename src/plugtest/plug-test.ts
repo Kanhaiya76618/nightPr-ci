@@ -71,7 +71,7 @@ export async function runPlugTest(options: PlugTestOptions): Promise<PlugTestRep
 async function count(paths: Paths, options: PlugTestOptions, caseId: string, resumeLine: string): Promise<PlugTestReport> {
   const effects = readEffects(paths.replayGithub(options.workspaceId));
   const dupes = duplicateEffects(effects);
-  const byKind: Record<string, number> = { push: 0, pr: 0, comment: 0, label: 0 };
+  const byKind: Record<string, number> = { push: 0, pr: 0, comment: 0, label: 0, merge: 0 };
   for (const e of effects) {
     byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
   }

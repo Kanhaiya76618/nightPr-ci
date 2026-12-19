@@ -39,5 +39,15 @@ export function replayPorts(fixture: ReplayFixture, now: Date = new Date()): Cas
     },
     runFixer: async () => fixture.tirion,
     readChangeSet: async () => fixture.changeSet,
+    runVerifyTests: async (n) => {
+      const verifyRuns = recorded.verify.runs;
+      const run = verifyRuns[(n - 1) % verifyRuns.length];
+      if (run === undefined) {
+        throw new Error("the recording has no verify runs");
+      }
+      return run;
+    },
+    sonarCheck: async () => ({ ...(recorded.verify.sonar ?? { status: "skipped", reason: "no SonarQube MCP Server in replay mode" }), newIssues: [] }),
+    cloudGate: async () => ({ ...(recorded.verify.cloudGate ?? { status: "timed_out", reason: "no SonarQube Cloud in replay mode" }), failedConditions: [] }),
   };
 }

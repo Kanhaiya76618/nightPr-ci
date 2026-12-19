@@ -51,8 +51,8 @@ describe("runWorker", () => {
     const lines = readLog(paths, WS);
     expect(lines.find((l) => l.event === "case.leased")).toMatchObject({ agent: "h-w1", detail: "attempt 1" });
     const effects = lines.filter((l) => l.event === "github.effect").map((l) => `${l.stage}/${l.step}`);
-    expect(effects).toEqual(["verify/push", "verify/open-draft-pr", "deliver/comment", "deliver/add-label"]);
-    expect(readEffects(paths.replayGithub(WS))).toHaveLength(4);
+    expect(effects).toEqual(["verify/push", "verify/open-draft-pr", "deliver/comment", "deliver/add-label", "deliver/merge-night-integration"]);
+    expect(readEffects(paths.replayGithub(WS))).toHaveLength(5);
   });
 
   it("fails a live case (no recording) back to the queue for a retry", async () => {

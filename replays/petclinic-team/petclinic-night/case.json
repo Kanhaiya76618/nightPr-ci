@@ -36,6 +36,8 @@
       { "exitCode": 0, "failingTests": [], "durationMs": 40020 },
       { "exitCode": 0, "failingTests": [], "durationMs": 39770 },
       { "exitCode": 0, "failingTests": [], "durationMs": 40480 }
-    ]
+    ],
+    "sonar": { "status": "passed", "reason": "no new issues in Owner.java (recorded)" },
+    "cloudGate": { "status": "passed", "reason": "SonarQube Cloud PR gate OK (recorded)" }
   }
 }

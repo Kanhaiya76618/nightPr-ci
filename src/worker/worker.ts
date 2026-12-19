@@ -6,6 +6,7 @@ import { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { CaseQueue, type CaseLease } from "../queue/case-queue.js";
 import { loadFixture } from "../replay/fixture.js";
+import { learnFromRecording } from "../replay/learn.js";
 import type { Config } from "../schemas/config.js";
 import { ReplayGithub, type ReplayEffect } from "../tools/replay-github.js";
 import { runCase, type CaseOutcome } from "../workflow/run-case.js";
@@ -108,6 +109,8 @@ async function runLeased(
       log.write({ caseId: payload.caseId, agent: "Courier", ...where, event: "github.effect", detail: `${effect.kind} ${effect.key}` });
     },
   });
+  const dir = payload.replayDir;
+  await learnFromRecording({ dir, paths: options.paths, journal, log, workspaceId: payload.workspaceId, repo: payload.repo });
   return runCase(payload, {
     paths: options.paths,
     journal,

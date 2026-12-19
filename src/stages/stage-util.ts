@@ -1,6 +1,6 @@
 import type { JsonObject, JsonValue } from "@future-agi/omega-core";
 import { guardCheck } from "../guard/audit.js";
-import { checkScreenedFirst } from "../guard/rules.js";
+import { checkScreenedFirst, type Violation } from "../guard/rules.js";
 import type { NarrationSource } from "../log/night-log.js";
 import type { StageName, StageStatus } from "../schemas/case.js";
 import type { Verdict } from "../sentinel/verdict.js";
@@ -42,6 +42,13 @@ export function verdictOf(args: StageArgs): Verdict | undefined {
 
 export function quarantined(args: StageArgs): boolean {
   return verdictOf(args) === "quarantine";
+}
+
+/** Record the guard's re-check of Tirion's diff: one allow, or one deny per violated rule. */
+export async function auditDiffRecheck(ctx: CaseContext, violations: readonly Violation[]): Promise<void> {
+  for (const violation of violations.length === 0 ? [undefined] : violations) {
+    await guardCheck(ctx.audit, { workspaceId: ctx.payload.workspaceId, principal: "Fixer", action: "diff_recheck", resource: `case:${ctx.payload.caseId}`, violation });
+  }
 }
 
 /**
