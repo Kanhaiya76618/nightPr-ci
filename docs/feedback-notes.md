@@ -45,7 +45,11 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19: `--output-schema` is refused with local models on turns that offer tools. That's
   documented, but easy to miss when planning a worker. We build our ChangeSet from `git diff` instead.
 - 2026-12-19: The exact `--allow-tool` name for an MCP tool in a headless `fail-on-ask` run isn't shown
-  with an example in the MCP page.
+  with an example in the MCP page. Found it with `tirion permissions tools` (very good: names, patterns and
+  examples in one table) and `tirion permissions check` (shows the winning rule). The flag name
+  `--allow-tool` reads like "also allow" but means "allow only these", which is easy to get wrong.
+- 2026-12-19: `tirion skills paths --json` and `tirion skills validate` made checking our skills folder
+  quick: all 12 found and valid.
 
 ## SonarQube Cloud
 

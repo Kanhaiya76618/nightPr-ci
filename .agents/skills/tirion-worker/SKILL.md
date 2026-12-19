@@ -100,8 +100,21 @@ Never allow `change_sonar_issue_status`, `change_security_hotspot_status`, `crea
 `toggle_automatic_analysis`.
 
 **Rules:**
-- Workspace access starts MCP calls at "ask", so with `fail-on-ask` they're refused unless allowed with
-  `--allow-tool` (exact name syntax: open question Q14).
+- Workspace access starts MCP calls at "ask", and under `fail-on-ask` any ask makes the whole run exit
+  non-zero. So allow the server's tools with permission rules in the worker's settings TOML
+  (`TIRION_SETTINGS_PATH`). MCP tools are named `mcp__<server>__<tool>`; deny wins over allow:
+  ```toml
+  [permissions]
+  allow = ["MCP(mcp__sonarqube__*)"]
+  deny  = ["MCP(mcp__sonarqube__change_*)", "MCP(mcp__sonarqube__create_*)",
+           "MCP(mcp__sonarqube__toggle_*)", "MCP(mcp__sonarqube__delete_*)",
+           "MCP(mcp__sonarqube__update_*)"]
+  ```
+  Checked on Tirion 0.5.0.983 with `tirion permissions check mcp --target mcp__sonarqube__<tool>`: reads
+  are allowed, `change_security_hotspot_status` and `create_webhook` are denied. After pinning the server
+  image, list its tools and confirm every write tool matches a deny pattern (a test).
+- Don't use `--allow-tool` for this: it means "allow **only** matching tools", so it would hide the edit
+  and shell tools too. `--deny-tool <pattern>` is a fine extra guard on the command line.
 - A required server that fails to start makes the run exit `1`, so mark it optional: a Sonar outage must
   not stop a fix.
 - `SONARQUBE_TOKEN` is a read-only user token, passed via `secretEnv`. A stdio MCP server runs outside

@@ -214,11 +214,14 @@ Full design with diagrams: [`docs/architecture.md`](docs/architecture.md). Summa
 
 ### 4.1 Two repos, two SonarQube projects
 1. **`nightPr-ci`**: the crew (TypeScript, Node 22.18+). Sonar gate must pass on `main`.
-2. **Target fork**: default is a fork of `spring-projects/spring-petclinic` (Apache-2.0, Maven, real
-   tests, many dependencies) reset to an **older commit**, so dependency upgrades produce real breaks.
-   Story: "NightCrawler brings a two-year-old app up to date while you sleep." It needs a GitHub Actions
-   workflow that builds, tests and runs `SonarSource/sonarqube-scan-action@v7` on PRs (with
-   `fetch-depth: 0`). Pick another target only if it has a test suite, real dependencies, SonarQube
+2. **Target repo** (created 2026-12-19): **`Kanhaiya76618/spring-petclinic-night`**, public. It holds
+   `spring-projects/spring-petclinic` history up to `a50bfb6` (Spring Boot 3.3.5, Nov 2024; Apache-2.0,
+   licence kept). `main` and `night-integration` both start there. It's a plain repo, **not a GitHub
+   fork**: in a fork, PRs default to the upstream project, and resetting a fork's `main` would need a
+   force-push. ("Target fork" elsewhere in the docs means this repo.) Story: "NightCrawler brings a
+   two-year-old app up to date while you sleep." It needs a GitHub Actions workflow that builds, tests and
+   scans with the Sonar Maven plugin on PRs (with `fetch-depth: 0`; see the `sonarqube-gate` skill).
+   Its own `maven-build.yml` and `gradle-build.yml` run only on `main`, so they don't fire on our PRs. Pick another target only if it has a test suite, real dependencies, SonarQube
    issues and a build under ~5 minutes.
 3. **Second workspace for the demo**: the crew watches its **own repo** too, as a separate workspace.
    That shows multi-tenancy live and means the crew helps keep its own Sonar gate green (humans merge).
@@ -309,9 +312,10 @@ tirion -C "$WORKTREE" --prompt - \
 - Env passed through `LocalSandbox.secretEnv` only: the model key named in our Tirion settings
   (`TIRION_SETTINGS_PATH`; a hosted model for the Fixer) and a read-only `SONARQUBE_TOKEN`.
   `tirion-mcp.json` starts the SonarQube MCP Server (`sonarsource/sonarqube-mcp`, pinned tag) and the run
-  allows only its read-only tools (`analyze_code_snippet`, `show_rule`, `search_sonar_issues_in_projects`).
-  Write tools such as `change_sonar_issue_status` stay denied (exact `--allow-tool` syntax: open question
-  Q14). The `TIRION_VORTEX_*` variables are added only for an organization that has Vortex.
+  allows its read tools through permission rules in the worker's settings TOML:
+  `allow = ["MCP(mcp__sonarqube__*)"]` plus `deny` for `change_*`, `create_*`, `toggle_*`, `delete_*` and
+  `update_*` (deny wins; checked with `tirion permissions check`, `docs/research.md` §8). Don't use
+  `--allow-tool` for this: it hides every tool that doesn't match, built-in ones included. The `TIRION_VORTEX_*` variables are added only for an organization that has Vortex.
 - The prompt includes: the diagnosis, the failing output, the culprit diff (if any), the top recalled
   lessons with their source PRs, the guard rules ("don't edit existing tests", "max 200 changed lines",
   "don't touch workflows, wrappers or build plugins"), and "keep SonarQube checks passing". Repo text
