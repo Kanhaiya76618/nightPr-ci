@@ -65,6 +65,18 @@ export class Paths {
   memory(workspaceId: string, repo: string): string {
     return path.join(this.state, "memory", ws(workspaceId), `${IdSchema.parse(repo)}.json`);
   }
+  /** Omega promotion ledger (hash-chained decisions) per workspace. */
+  promotions(workspaceId: string): string {
+    return path.join(this.state, "promotions", `${ws(workspaceId)}.jsonl`);
+  }
+  /** Morning report for one night. */
+  report(workspaceId: string, night: string): string {
+    return path.join(this.root, "reports", ws(workspaceId), `${night}.md`);
+  }
+  /** The API's SQLite read model. */
+  get readModel(): string {
+    return path.join(this.state, "nc.sqlite");
+  }
   /** ETag cache for read-only GitHub calls. */
   etagCache(workspaceId: string): string {
     return path.join(this.state, "etags", `${ws(workspaceId)}.json`);

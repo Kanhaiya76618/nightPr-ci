@@ -57,6 +57,17 @@ export const RECALLED_LESSONS = 5;
 export const LEARN_MERGED_PRS = 50;
 export const GITHUB_TIMEOUT_MS = 15_000;
 
+/** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
+export const SONAR_MCP_TIMEOUT_MS = 60_000;
+export const SONAR_TIMEOUT_MS = 15_000;
+export const SONAR_GATE_BUDGET_MS = 15 * 60_000;
+export const SONAR_POLL_START_MS = 5_000;
+export const SONAR_POLL_MAX_MS = 60_000;
+/** Verifier: the eval passes at this score (nightcrawler.yml `eval.minScore`). */
+export const EVAL_MIN_SCORE = 0.7;
+/** Verifier: one retry with feedback, then park (docs/architecture.md §5). */
+export const VERIFY_ATTEMPTS = 2;
+
 /** plug-test: how long to wait for each phase. */
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */
