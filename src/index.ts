@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { runApi } from "./api/server.js";
+import { errorText, say, warn } from "./cli/output.js";
+import { loadConfig } from "./config/load.js";
+import { writeRunNow } from "./control/requests.js";
+import { Paths, packageRoot } from "./paths.js";
+import { runPlugTest } from "./plugtest/plug-test.js";
+import { hasFixture } from "./replay/fixture.js";
+import { runScheduler } from "./schedule/scheduler.js";
+import type { Config } from "./schemas/config.js";
+import { runSupervisor } from "./supervisor/supervisor.js";
+import { runWorker } from "./worker/worker.js";
+
+const USAGE = `Usage: nightcrawler <command> [options]
+
+  start                     run the supervisor (api, scheduler, workers) until "stop"
+  stop                      ask a running crew to finish the current step and exit
+  run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
+  plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
+
+Options: --root <dir> (default: .)  --config <file> (default: <root>/nightcrawler.yml)
+         --workers <n>  --api-port <port>`;
+
+const OPTIONS = {
+  root: { type: "string" },
+  config: { type: "string" },
+  workers: { type: "string" },
+  "api-port": { type: "string" },
+  "worker-id": { type: "string" },
+  replay: { type: "boolean" },
+  help: { type: "boolean" },
+} as const;
+
+type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
+
+function context(flags: Flags): { paths: Paths; configFile: string; config: Config } {
+  const root = path.resolve(flags.root ?? ".");
+  const configFile = path.resolve(flags.config ?? path.join(root, "nightcrawler.yml"));
+  return { paths: new Paths(root), configFile, config: loadConfig(configFile) };
+}
+
+function intFlag(value: string | undefined, name: string): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) {
+    throw new Error(`--${name} must be a whole number`);
+  }
+  return n;
+}
+
+async function start(flags: Flags): Promise<void> {
+  const { paths, configFile, config } = context(flags);
+  const script = fileURLToPath(import.meta.url);
+  const apiPort = intFlag(flags["api-port"], "api-port");
+  const workers = intFlag(flags.workers, "workers");
+  await runSupervisor({
+    paths,
+    config,
+    ...(workers === undefined ? {} : { workers }),
+    childArgs: (role, workerId) => [
+      script, "child", role, "--root", paths.root, "--config", configFile,
+      ...(workerId === undefined ? [] : ["--worker-id", workerId]),
+      ...(apiPort === undefined ? [] : ["--api-port", String(apiPort)]),
+    ],
+  });
+}
+
+async function child(role: string | undefined, flags: Flags): Promise<void> {
+  const { paths, config } = context(flags);
+  if (role === "api") {
+    await runApi(paths, intFlag(flags["api-port"], "api-port") ?? config.crew.apiPort);
+  } else if (role === "scheduler") {
+    await runScheduler({ paths, config });
+  } else if (role === "worker" && flags["worker-id"] !== undefined) {
+    const latency = intFlag(process.env["NC_REPLAY_GITHUB_LATENCY_MS"], "NC_REPLAY_GITHUB_LATENCY_MS");
+    await runWorker({ paths, config, workerId: flags["worker-id"], ...(latency === undefined ? {} : { githubLatencyMs: latency }) });
+  } else {
+    throw new Error(`unknown child role ${role ?? "(none)"}`);
+  }
+}
+
+function stop(flags: Flags): void {
+  const paths = new Paths(path.resolve(flags.root ?? "."));
+  mkdirSync(paths.state, { recursive: true });
+  writeFileSync(paths.stopFile, `${new Date().toISOString()}\n`);
+  say("stop requested: workers finish the current step and exit");
+}
+
+function runNow(ws: string | undefined, repo: string | undefined, flags: Flags): void {
+  if (ws === undefined || repo === undefined) {
+    throw new Error("usage: nightcrawler run-now <workspace> <repo>");
+  }
+  const { paths, config } = context(flags);
+  const workspace = config.workspaces.find((w) => w.id === ws);
+  if (workspace === undefined || !workspace.repos.some((r) => r.name === repo)) {
+    throw new Error(`no repo ${repo} in workspace ${ws} (see nightcrawler.yml)`);
+  }
+  if (!hasFixture(ws, repo)) {
+    throw new Error(`M1 runs recorded cases only, and replays/${ws}/${repo}/case.json does not exist`);
+  }
+  writeRunNow(paths, ws, repo);
+  say(`queued run-now for ${ws}/${repo}; the scheduler picks it up when the crew is running`);
+}
+
+async function plugTest(flags: Flags): Promise<number> {
+  if (flags.replay !== true) {
+    throw new Error("the live plug-test needs GitHub (M3); run: nightcrawler plug-test --replay");
+  }
+  const repoRoot = packageRoot();
+  const root = path.resolve(flags.root ?? path.join(repoRoot, ".nightcrawler", `plug-test-${Date.now()}`));
+  const report = await runPlugTest({
+    entry: fileURLToPath(import.meta.url),
+    configFile: path.resolve(flags.config ?? path.join(repoRoot, "nightcrawler.yml")),
+    root,
+    workspaceId: "petclinic-team",
+    repo: "petclinic-night",
+    killAt: { stage: "verify", step: "open-draft-pr" },
+  });
+  say(report.resumeLine);
+  say(`side effects: ${Object.entries(report.effects).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+  report.problems.forEach((p) => warn(`problem: ${p}`));
+  say(`duplicates: ${report.duplicates}`);
+  return report.ok ? 0 : 1;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const { values: flags, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+  const [command, ...rest] = positionals;
+  switch (command) {
+    case "start":
+      await start(flags);
+      return 0;
+    case "stop":
+      stop(flags);
+      return 0;
+    case "run-now":
+      runNow(rest[0], rest[1], flags);
+      return 0;
+    case "plug-test":
+      return plugTest(flags);
+    case "child":
+      await child(rest[0], flags);
+      return 0;
+    default:
+      say(USAGE);
+      return command === undefined || flags.help === true ? 0 : 2;
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    warn(`nightcrawler: ${errorText(error)}`);
+    process.exitCode = 1;
+  },
+);
