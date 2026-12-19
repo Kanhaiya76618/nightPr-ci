@@ -34,6 +34,15 @@ describe("supervisor helpers", () => {
     expect(workerIds(2, "Kanhaiyas-MacBook-Air.local")).toEqual(["kanhaiyas-macbook-air-local-w1", "kanhaiyas-macbook-air-local-w2"]);
     expect(workerIds(1, "___")).toEqual(["host-w1"]);
     expect(workerIds(3)).toEqual(workerIds(3));
+    expect(workerIds(1, "--a--b--")).toEqual(["a--b-w1"]);
+  });
+
+  it("cleans a long hostile hostname quickly (no backtracking)", () => {
+    const hostile = `a${"-".repeat(100_000)}a`;
+    const start = performance.now();
+    expect(workerIds(1, hostile)[0]).toBe(`${hostile}-w1`);
+    expect(workerIds(1, `${"-".repeat(100_000)}!`)).toEqual(["host-w1"]);
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
   it("runs between 1 and 8 workers by default", () => {

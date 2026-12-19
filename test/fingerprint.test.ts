@@ -53,6 +53,30 @@ describe("case fingerprints (SPEC §7)", () => {
     expect(parseCompileError("[INFO] BUILD FAILURE")).toBeUndefined();
   });
 
+  it("rejects near-miss error lines", () => {
+    expect(parseCompileError("[ERROR]/src/A.java:[1,2] x")).toBeUndefined();
+    expect(parseCompileError("[ERROR] /src/A.java:[1] x")).toBeUndefined();
+    expect(parseCompileError("[ERROR] /src/A.java:[1,2]x")).toBeUndefined();
+    expect(parseCompileError("[ERROR] noext:[1,2] x")).toBeUndefined();
+    expect(parseCompileError("src/A.java:x: error: y")).toBeUndefined();
+    expect(parseCompileError("src/A.java:3: warning: y")).toBeUndefined();
+    expect(parseCompileError("C:/src/A.java:3: error: bad")).toEqual({ file: "C:/src/A.java", code: "bad" });
+  });
+
+  it("parses long hostile Maven lines quickly (no backtracking)", () => {
+    const hostile = `[ERROR] ${"a".repeat(50_000)}${".a:[1,".repeat(20_000)}`;
+    const start = performance.now();
+    expect(parseCompileError(hostile)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  it("parses long hostile javac lines quickly (no backtracking)", () => {
+    const hostile = `${"a.b:1:".repeat(20_000)} warning`;
+    const start = performance.now();
+    expect(parseCompileError(hostile)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
   it("normalizes numbers inside the error text and path prefixes", () => {
     expect(compileSignature({ code: "expected 2 args", file: "./src/A.java" })).toBe(
       compileSignature({ code: "expected  3 args", file: "src/A.java" }),

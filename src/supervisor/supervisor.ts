@@ -42,8 +42,21 @@ export function restartDelay(failures: number): number {
 
 /** Stable worker ids per host (`<host>-w1`...), so a restarted worker has the same id as the one it replaces. */
 export function workerIds(count: number, host: string = hostname()): string[] {
-  const safeHost = host.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+|-+$/g, "") || "host";
+  const safeHost = trimDashes(host.toLowerCase().replace(/[^a-z0-9-]/g, "-")) || "host";
   return Array.from({ length: count }, (_, i) => `${safeHost}-w${i + 1}`);
+}
+
+/** Drop leading and trailing dashes without a regex (a `-+$` pattern backtracks on long dash runs). */
+function trimDashes(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === "-") {
+    start += 1;
+  }
+  while (end > start && text[end - 1] === "-") {
+    end -= 1;
+  }
+  return text.slice(start, end);
 }
 
 export function defaultWorkerCount(): number {

@@ -61,15 +61,63 @@ export function findingFingerprint(ruleOrPattern: string, file: string, snippet:
  * `src/Foo.java:12: error: cannot find symbol`. Returns undefined when the line is not an error.
  */
 export function parseCompileError(line: string): { code: string; file: string } | undefined {
-  const maven = /^\[ERROR\]\s+(\S+?\.\w+):\[\d+,\d+\]\s+(.+)$/.exec(line.trim());
-  if (maven?.[1] !== undefined && maven[2] !== undefined) {
-    return { file: maven[1], code: maven[2] };
+  // Parsed by hand, not with one big regex, so a hostile log line can't make it backtrack (typescript:S8786).
+  const text = line.trim();
+  return parseMavenError(text) ?? parseJavacError(text);
+}
+
+const MAVEN_PREFIX = "[ERROR]";
+const JAVAC_MARKER = "error:";
+
+/** `[ERROR] <file>:[<line>,<col>] <message>` */
+function parseMavenError(text: string): { code: string; file: string } | undefined {
+  if (!text.startsWith(MAVEN_PREFIX)) {
+    return undefined;
   }
-  const javac = /^(\S+?\.\w+):\d+:\s*error:\s*(.+)$/.exec(line.trim());
-  if (javac?.[1] !== undefined && javac[2] !== undefined) {
-    return { file: javac[1], code: javac[2] };
+  const afterPrefix = text.slice(MAVEN_PREFIX.length);
+  const body = afterPrefix.trimStart();
+  const open = body.indexOf(":[");
+  const close = open < 0 ? -1 : body.indexOf("]", open);
+  if (body.length === afterPrefix.length || close < 0) {
+    return undefined;
+  }
+  const file = body.slice(0, open);
+  const position = body.slice(open + 2, close).split(",");
+  const rest = body.slice(close + 1);
+  const code = rest.trimStart();
+  const valid =
+    !/\s/.test(file) && isSourceFile(file) && position.length === 2 && position.every(isDigits) && code.length > 0 && code.length < rest.length;
+  return valid ? { file, code } : undefined;
+}
+
+/** `<file>:<line>: error: <message>` */
+function parseJavacError(text: string): { code: string; file: string } | undefined {
+  const firstSpace = text.search(/\s/);
+  const head = firstSpace < 0 ? text : text.slice(0, firstSpace);
+  // The file has no whitespace, so it ends at one of the colons in the first word: try each in turn.
+  for (let colon = head.indexOf(":"); colon >= 0; colon = head.indexOf(":", colon + 1)) {
+    const file = text.slice(0, colon);
+    const lineEnd = text.indexOf(":", colon + 1);
+    if (!isSourceFile(file) || lineEnd < 0 || !isDigits(text.slice(colon + 1, lineEnd))) {
+      continue;
+    }
+    const afterLine = text.slice(lineEnd + 1).trimStart();
+    if (afterLine.startsWith(JAVAC_MARKER)) {
+      const code = afterLine.slice(JAVAC_MARKER.length).trimStart();
+      return code.length > 0 ? { file, code } : undefined;
+    }
   }
   return undefined;
+}
+
+/** A path that ends in `.<word chars>` and has something before that dot (callers rule out whitespace). */
+function isSourceFile(file: string): boolean {
+  const dot = file.lastIndexOf(".");
+  return dot > 0 && /^\w+$/.test(file.slice(dot + 1));
+}
+
+function isDigits(text: string): boolean {
+  return /^\d+$/.test(text);
 }
 
 /** The normalized signature for a case of the given kind, from the recorded signature fields. */
