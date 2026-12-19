@@ -67,6 +67,11 @@ export function applyLine(db: DatabaseSync, line: LogLine): void {
   }
   db.prepare(`INSERT INTO cases (workspace_id, case_id, title, night, status, updated_at) VALUES (?, ?, ?, ?, 'pending', ?)
     ON CONFLICT (workspace_id, case_id) DO UPDATE SET updated_at = excluded.updated_at`).run(line.ws, line.caseId, line.caseId, line.night, line.ts);
+  applyCaseEvent(db, line);
+}
+
+/** Case and stage status changes for one line of a case. */
+function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
   const set = (sql: string, ...values: (string | number | null)[]): void => {
     db.prepare(`UPDATE cases SET ${sql} WHERE workspace_id = ? AND case_id = ?`).run(...values, line.ws, line.caseId);
   };
