@@ -5,6 +5,7 @@ import { markRequest, pendingRequests } from "../control/requests.js";
 import { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { CaseQueue } from "../queue/case-queue.js";
+import { openReadModel, project } from "../store/read-model.js";
 import { caseFromFixture, fixtureDir, hasFixture, loadFixture } from "../replay/fixture.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 
@@ -20,6 +21,8 @@ export interface SchedulerOptions {
 export async function runScheduler(options: SchedulerOptions): Promise<void> {
   const { paths, config } = options;
   const queue = new CaseQueue({ workspaces: config.workspaces, databasePath: paths.queue });
+  const readModel = openReadModel(paths);
+  const ids = config.workspaces.map((w) => w.id);
   let stopping = false;
   const stop = (): void => {
     stopping = true;
@@ -31,9 +34,12 @@ export async function runScheduler(options: SchedulerOptions): Promise<void> {
       for (const ws of config.workspaces) {
         pollWorkspace(paths, queue, ws);
       }
+      // The projector: the night logs into the API's read model.
+      project(paths, readModel, ids);
       await sleep(CONTROL_POLL_MS);
     }
   } finally {
+    readModel.close();
     queue.close();
   }
 }

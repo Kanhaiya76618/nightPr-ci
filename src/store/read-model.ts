@@ -1,0 +1,216 @@
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { LogLine } from "../log/night-log.js";
+import type { Paths } from "../paths.js";
+import { STAGES } from "../schemas/case.js";
+
+/** Most events one projector pass reads per file, so a huge log never blocks the scheduler. */
+const PROJECT_CHUNK_BYTES = 4 * 1024 * 1024;
+/** Most rows any list query returns (pagination everywhere). */
+export const MAX_PAGE = 200;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, night TEXT NOT NULL, case_id TEXT,
+  ts TEXT NOT NULL, event TEXT NOT NULL, stage TEXT, line TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_ws_id ON events (workspace_id, id);
+CREATE INDEX IF NOT EXISTS events_ws_case ON events (workspace_id, case_id, id);
+CREATE TABLE IF NOT EXISTS cases (
+  workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, title TEXT NOT NULL, night TEXT NOT NULL,
+  status TEXT NOT NULL, stage TEXT, pr_number INTEGER, resumed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, case_id));
+CREATE INDEX IF NOT EXISTS cases_ws_night_status ON cases (workspace_id, night, status);
+CREATE TABLE IF NOT EXISTS stages (
+  workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (workspace_id, case_id, stage));
+CREATE TABLE IF NOT EXISTS offsets (file TEXT PRIMARY KEY, offset INTEGER NOT NULL);
+`;
+
+/** Open `state/nc.sqlite` (WAL, busy timeout). `readonly` for the API, which never writes. */
+export function openReadModel(paths: Paths, readonly = false): DatabaseSync {
+  mkdirSync(paths.state, { recursive: true });
+  if (readonly && !existsSync(paths.readModel)) {
+    // Create the empty schema once, so the API can start before the first projection.
+    openReadModel(paths).close();
+  }
+  const db = new DatabaseSync(paths.readModel, { readOnly: readonly });
+  db.exec("PRAGMA busy_timeout = 5000;");
+  if (!readonly) {
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec(SCHEMA);
+  }
+  return db;
+}
+
+const PR_PREFIX = "PR #";
+
+export function prNumberOf(text: string): number | undefined {
+  const at = text.indexOf(PR_PREFIX);
+  if (at < 0) {
+    return undefined;
+  }
+  let end = at + PR_PREFIX.length;
+  while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) {
+    end += 1;
+  }
+  const n = Number(text.slice(at + PR_PREFIX.length, end));
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** Apply one log line to the read model. */
+export function applyLine(db: DatabaseSync, line: LogLine): void {
+  db.prepare("INSERT INTO events (workspace_id, night, case_id, ts, event, stage, line) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(line.ws, line.night, line.caseId, line.ts, line.event, line.stage, JSON.stringify(line));
+  if (line.caseId === null) {
+    return;
+  }
+  db.prepare(`INSERT INTO cases (workspace_id, case_id, title, night, status, updated_at) VALUES (?, ?, ?, ?, 'pending', ?)
+    ON CONFLICT (workspace_id, case_id) DO UPDATE SET updated_at = excluded.updated_at`).run(line.ws, line.caseId, line.caseId, line.night, line.ts);
+  const set = (sql: string, ...values: (string | number | null)[]): void => {
+    db.prepare(`UPDATE cases SET ${sql} WHERE workspace_id = ? AND case_id = ?`).run(...values, line.ws, line.caseId);
+  };
+  const stage = (status: string): void => {
+    db.prepare(`INSERT INTO stages (workspace_id, case_id, stage, status) VALUES (?, ?, ?, ?)
+      ON CONFLICT (workspace_id, case_id, stage) DO UPDATE SET status = excluded.status`).run(line.ws, line.caseId, line.stage, status);
+  };
+  const pr = prNumberOf(`${line.what ?? ""} ${line.why ?? ""}`);
+  if (pr !== undefined) {
+    set("pr_number = ?", pr);
+  }
+  switch (line.event) {
+    case "case.enqueued":
+      set("title = ?", line.detail);
+      break;
+    case "stage.started":
+      stage("running");
+      set("status = 'running', stage = ?", line.stage);
+      break;
+    case "stage.finished":
+      stage(line.detail === "" ? "done" : line.detail);
+      break;
+    case "stage.failed":
+      stage("failed");
+      break;
+    case "narrate":
+      if (line.stage !== null) {
+        db.prepare(`INSERT INTO stages (workspace_id, case_id, stage, status, why) VALUES (?, ?, ?, 'running', ?)
+          ON CONFLICT (workspace_id, case_id, stage) DO UPDATE SET why = excluded.why`).run(line.ws, line.caseId, line.stage, line.why ?? "");
+      }
+      break;
+    case "case.resumed":
+      set("resumed = 1");
+      break;
+    case "case.completed":
+      set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
+        AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
+      break;
+    case "case.failed":
+      set("status = 'failed'");
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * The projector: read new lines from every `runs/<ws>/*.jsonl` (resuming at the stored byte offset, whole lines
+ * only) into the read model, in one transaction per file. Returns the number of lines applied.
+ */
+export function project(paths: Paths, db: DatabaseSync, workspaceIds: readonly string[]): number {
+  let applied = 0;
+  for (const ws of workspaceIds) {
+    const dir = path.dirname(paths.runLog(ws, "2000-01-01"));
+    if (!existsSync(dir)) {
+      continue;
+    }
+    for (const name of readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort((a, b) => a.localeCompare(b))) {
+      applied += projectFile(db, path.join(dir, name));
+    }
+  }
+  return applied;
+}
+
+function projectFile(db: DatabaseSync, file: string): number {
+  const row = db.prepare("SELECT offset FROM offsets WHERE file = ?").get(file) as { offset: number } | undefined;
+  const start = row?.offset ?? 0;
+  const size = statSync(file).size;
+  if (size <= start) {
+    return 0;
+  }
+  const length = Math.min(size - start, PROJECT_CHUNK_BYTES);
+  const buf = Buffer.alloc(length);
+  const fd = openSync(file, "r");
+  try {
+    readSync(fd, buf, 0, length, start);
+  } finally {
+    closeSync(fd);
+  }
+  const text = buf.toString("utf8");
+  const end = text.lastIndexOf("\n");
+  if (end < 0) {
+    return 0;
+  }
+  const lines = text.slice(0, end).split("\n").filter((l) => l.trim().length > 0);
+  db.exec("BEGIN");
+  try {
+    for (const l of lines) {
+      applyLine(db, JSON.parse(l) as LogLine);
+    }
+    db.prepare("INSERT INTO offsets (file, offset) VALUES (?, ?) ON CONFLICT (file) DO UPDATE SET offset = excluded.offset")
+      .run(file, start + Buffer.byteLength(text.slice(0, end + 1)));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return lines.length;
+}
+
+export interface CaseRow {
+  readonly caseId: string;
+  readonly title: string;
+  readonly night: string;
+  readonly status: string;
+  readonly stage: string | null;
+  readonly prNumber: number | null;
+  readonly resumed: boolean;
+  readonly updatedAt: string;
+}
+
+const CASE_COLUMNS = "case_id AS caseId, title, night, status, stage, pr_number AS prNumber, resumed, updated_at AS updatedAt";
+
+function toCase(row: Record<string, unknown>): CaseRow {
+  return { ...(row as unknown as CaseRow), resumed: row["resumed"] === 1 };
+}
+
+/** One workspace's cases, newest first. Every query names the workspace. */
+export function listCases(db: DatabaseSync, workspaceId: string, limit = 50, offset = 0): CaseRow[] {
+  const rows = db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
+    .all(workspaceId, Math.min(limit, MAX_PAGE), offset) as Record<string, unknown>[];
+  return rows.map(toCase);
+}
+
+export interface CaseDetail extends CaseRow {
+  readonly stages: readonly { readonly stage: string; readonly status: string; readonly why: string }[];
+  readonly narration: readonly LogLine[];
+}
+
+/** A case with its seven stages (unstarted ones `pending`) and its narration; undefined if not in this workspace. */
+export function getCase(db: DatabaseSync, workspaceId: string, caseId: string): CaseDetail | undefined {
+  const row = db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE workspace_id = ? AND case_id = ?`).get(workspaceId, caseId) as Record<string, unknown> | undefined;
+  if (row === undefined) {
+    return undefined;
+  }
+  const stageRows = db.prepare("SELECT stage, status, why FROM stages WHERE workspace_id = ? AND case_id = ?").all(workspaceId, caseId) as { stage: string; status: string; why: string }[];
+  const stages = STAGES.map((s) => stageRows.find((r) => r.stage === s) ?? { stage: s, status: "pending", why: "" });
+  const narration = (db.prepare("SELECT line FROM events WHERE workspace_id = ? AND case_id = ? AND event = 'narrate' ORDER BY id LIMIT ?")
+    .all(workspaceId, caseId, MAX_PAGE) as { line: string }[]).map((r) => JSON.parse(r.line) as LogLine);
+  return { ...toCase(row), stages, narration };
+}
+
+/** Events after `afterId` for one workspace (SSE backlog and live tail). */
+export function eventsAfter(db: DatabaseSync, workspaceId: string, afterId: number, limit = MAX_PAGE): { id: number; line: LogLine }[] {
+  return (db.prepare("SELECT id, line FROM events WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?").all(workspaceId, afterId, limit) as { id: number; line: string }[])
+    .map((r) => ({ id: r.id, line: JSON.parse(r.line) as LogLine }));
+}

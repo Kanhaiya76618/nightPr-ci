@@ -1,48 +1,51 @@
-import { accessSync, constants, existsSync } from "node:fs";
-import { createServer, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
 import { hostLog } from "../log/night-log.js";
-import type { Paths } from "../paths.js";
+import { packageRoot, type Paths } from "../paths.js";
+import { IdSchema } from "../schemas/config.js";
+import { eventsAfter, getCase, listCases, MAX_PAGE, openReadModel } from "../store/read-model.js";
 
-/**
- * The API process. In M1 it serves health checks only; the read model, SSE and control endpoints arrive in
- * M3. It never does heavy work and never calls GitHub or a model.
- */
-export function startApi(paths: Paths, port: number): Promise<Server> {
-  const server = createServer((req, res) => {
-    const url = req.url ?? "/";
-    if (req.method !== "GET") {
-      res.writeHead(405).end();
-      return;
-    }
-    if (url === "/healthz") {
-      json(res, 200, { ok: true });
-    } else if (url === "/readyz") {
-      const ready = stateWritable(paths);
-      json(res, ready ? 200 : 503, { ok: ready, queue: existsSync(paths.queue) });
-    } else {
-      json(res, 404, { error: "not found" });
-    }
-  });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => {
-      const address = server.address() as AddressInfo;
-      hostLog(paths).write({ agent: "api", event: "api.listening", detail: `http://127.0.0.1:${address.port}` });
-      resolve(server);
-    });
-  });
+/** SSE: how often the stream looks for new rows, and the heartbeat. */
+const SSE_POLL_MS = 500;
+const SSE_HEARTBEAT_MS = 15_000;
+
+export interface ApiAuth {
+  /** Workspaces the request may read: from its token, never from the URL or body alone. */
+  workspacesFor(req: FastifyRequest): ReadonlySet<string>;
 }
 
-export async function runApi(paths: Paths, port: number): Promise<void> {
-  const server = await startApi(paths, port);
-  await new Promise<void>((resolve) => {
-    const stop = (): void => {
-      server.close(() => resolve());
-    };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-  });
+/**
+ * Tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) plus `NC_PUBLIC_WORKSPACES` (a read-only demo
+ * workspace anyone may see). A workspace the caller can't read answers 404, as if it didn't exist.
+ */
+export function envAuth(env: NodeJS.ProcessEnv = process.env): ApiAuth {
+  const tokens = new Map<string, string[]>();
+  for (const pair of (env["NC_API_TOKENS"] ?? "").split(";")) {
+    const eq = pair.indexOf("=");
+    if (eq > 0) {
+      tokens.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).split(",").map((w) => w.trim()).filter((w) => w !== ""));
+    }
+  }
+  const pub = (env["NC_PUBLIC_WORKSPACES"] ?? "").split(",").map((w) => w.trim()).filter((w) => w !== "");
+  return {
+    workspacesFor(req) {
+      const header = req.headers.authorization ?? "";
+      const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+      return new Set([...pub, ...(tokens.get(token) ?? [])]);
+    },
+  };
+}
+
+/** The workspace in the path, if the caller may read it; otherwise a 404 is sent and undefined returned. */
+function workspaceOf(auth: ApiAuth, req: FastifyRequest<{ Params: { ws: string } }>, reply: FastifyReply): string | undefined {
+  const ws = req.params.ws;
+  if (!IdSchema.safeParse(ws).success || !auth.workspacesFor(req).has(ws)) {
+    void reply.code(404).send({ error: "not found" });
+    return undefined;
+  }
+  return ws;
 }
 
 function stateWritable(paths: Paths): boolean {
@@ -54,6 +57,114 @@ function stateWritable(paths: Paths): boolean {
   }
 }
 
-function json(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+/**
+ * The API: reads the projected read model only (never git, Docker, Tirion, a model or a GitHub write), serves
+ * one SSE stream per tab with `Last-Event-ID` resume, and the built UI.
+ */
+export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstance {
+  const app = Fastify({ logger: false });
+  let db: DatabaseSync | undefined;
+  const model = (): DatabaseSync => (db ??= openReadModel(paths, true));
+  app.addHook("onClose", async () => db?.close());
+
+  app.get("/healthz", async () => ({ ok: true }));
+  app.get("/readyz", async (_req, reply) => {
+    const ready = stateWritable(paths);
+    return reply.code(ready ? 200 : 503).send({ ok: ready, queue: existsSync(paths.queue) });
+  });
+  app.get("/api/workspaces", async (req) => ({ workspaces: [...auth.workspacesFor(req)].sort((a, b) => a.localeCompare(b)) }));
+  app.get<{ Params: { ws: string }; Querystring: { limit?: string; offset?: string } }>("/api/ws/:ws/cases", async (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    if (ws === undefined) {
+      return reply;
+    }
+    const limit = Math.min(Number(req.query.limit ?? 50) || 50, MAX_PAGE);
+    return { cases: listCases(model(), ws, limit, Number(req.query.offset ?? 0) || 0) };
+  });
+  app.get<{ Params: { ws: string; caseId: string } }>("/api/ws/:ws/cases/:caseId", async (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    if (ws === undefined) {
+      return reply;
+    }
+    const found = getCase(model(), ws, req.params.caseId);
+    return found === undefined ? reply.code(404).send({ error: "not found" }) : found;
+  });
+  app.get<{ Params: { ws: string; night: string } }>("/api/ws/:ws/reports/:night", async (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    if (ws === undefined) {
+      return reply;
+    }
+    const night = req.params.night;
+    const file = /^\d{4}-\d{2}-\d{2}$/.test(night) ? paths.report(ws, night) : "";
+    return file !== "" && existsSync(file) ? reply.type("text/markdown").send(readFileSync(file, "utf8")) : reply.code(404).send({ error: "not found" });
+  });
+  app.get<{ Params: { ws: string }; Querystring: { after?: string } }>("/api/ws/:ws/events", (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    if (ws !== undefined) {
+      streamEvents(req, reply, model(), ws);
+    }
+  });
+  serveUi(app);
+  app.setNotFoundHandler((req, reply) => reply.code(req.method === "GET" ? 404 : 405).send({ error: req.method === "GET" ? "not found" : "read-only API" }));
+  return app;
+}
+
+/** SSE: backlog after `Last-Event-ID` (or `?after=`), then new rows as they are projected, plus a heartbeat. */
+function streamEvents(req: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply, db: DatabaseSync, ws: string): void {
+  let last = Number(req.headers["last-event-id"] ?? req.query.after ?? 0) || 0;
+  reply.hijack();
+  reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+  const flush = (): void => {
+    const rows = eventsAfter(db, ws, last);
+    for (const r of rows) {
+      reply.raw.write(`id: ${r.id}\nevent: ${r.line.event === "narrate" ? "narrate" : "log"}\ndata: ${JSON.stringify(r.line)}\n\n`);
+      last = r.id;
+    }
+    if (rows.length === MAX_PAGE) {
+      // Too far behind: tell the page to reload instead of buffering without bound.
+      reply.raw.write("event: reload\ndata: {}\n\n");
+    }
+  };
+  flush();
+  const poll = setInterval(flush, SSE_POLL_MS);
+  const beat = setInterval(() => reply.raw.write(": heartbeat\n\n"), SSE_HEARTBEAT_MS);
+  req.raw.on("close", () => {
+    clearInterval(poll);
+    clearInterval(beat);
+  });
+}
+
+/** The built UI (`ui/dist`) as static files, when it exists. */
+function serveUi(app: FastifyInstance): void {
+  const dist = path.join(packageRoot(), "ui", "dist");
+  const types: Readonly<Record<string, string>> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+  app.get<{ Params: { "*": string } }>("/*", async (req, reply) => {
+    const rel = req.params["*"] === "" ? "index.html" : req.params["*"];
+    const file = path.resolve(dist, rel);
+    const target = file.startsWith(`${dist}${path.sep}`) && existsSync(file) ? file : path.join(dist, "index.html");
+    if (!existsSync(target)) {
+      return reply.code(404).send({ error: "not found" });
+    }
+    return reply.type(types[path.extname(target)] ?? "application/octet-stream").send(readFileSync(target));
+  });
+}
+
+export async function startApi(paths: Paths, port: number, auth?: ApiAuth): Promise<FastifyInstance> {
+  const app = buildApi(paths, auth);
+  await app.listen({ port, host: "127.0.0.1" });
+  const address = app.server.address();
+  const actual = typeof address === "object" && address !== null ? address.port : port;
+  hostLog(paths).write({ agent: "api", event: "api.listening", detail: `http://127.0.0.1:${actual}` });
+  return app;
+}
+
+export async function runApi(paths: Paths, port: number): Promise<void> {
+  const app = await startApi(paths, port);
+  await new Promise<void>((resolve) => {
+    const stop = (): void => {
+      void app.close().then(() => resolve());
+    };
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+  });
 }
