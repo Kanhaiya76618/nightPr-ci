@@ -1,0 +1,26 @@
+{
+  "kind": "test_failure",
+  "title": "Replay: OwnerControllerTests fail after a validation change",
+  "signature": {
+    "failingTests": [
+      "org.springframework.samples.petclinic.owner.OwnerControllerTests.testProcessCreationFormHasErrors",
+      "org.springframework.samples.petclinic.owner.OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"
+    ]
+  },
+  "screen": { "verdict": "clear", "findings": [] },
+  "reproduce": {
+    "runs": [
+      { "exitCode": 1, "failingTests": ["OwnerControllerTests.testProcessCreationFormHasErrors", "OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"], "durationMs": 41200 },
+      { "exitCode": 1, "failingTests": ["OwnerControllerTests.testProcessCreationFormHasErrors", "OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"], "durationMs": 39850 },
+      { "exitCode": 1, "failingTests": ["OwnerControllerTests.testProcessCreationFormHasErrors", "OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"], "durationMs": 40310 }
+    ],
+    "excerpt": "[ERROR] OwnerControllerTests.testProcessCreationFormHasErrors: Status expected:<200> but was:<302>"
+  },
+  "verify": {
+    "runs": [
+      { "exitCode": 0, "failingTests": [], "durationMs": 40020 },
+      { "exitCode": 0, "failingTests": [], "durationMs": 39770 },
+      { "exitCode": 0, "failingTests": [], "durationMs": 40480 }
+    ]
+  }
+}

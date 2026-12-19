@@ -1,0 +1,7 @@
+{
+  "final_text": "Restored the @NotBlank and @Pattern constraints on Owner.telephone. The existing tests now pass.",
+  "outcome": { "status": "completed" },
+  "exit_classification": "success",
+  "session_id": "replay-petclinic-night-0001",
+  "usage": { "session": { "estimated_usd": 0 } }
+}

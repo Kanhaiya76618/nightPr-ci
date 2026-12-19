@@ -1,0 +1,7 @@
+{
+  "baseSha": "a50bfb6",
+  "headSha": "5e1d0c93b7a2f4e6d8c0b1a3f5e7d9c2b4a6f8e0",
+  "files": [
+    { "path": "src/main/java/org/springframework/samples/petclinic/owner/Owner.java", "added": 3, "removed": 0 }
+  ]
+}

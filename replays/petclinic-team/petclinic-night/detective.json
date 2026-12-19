@@ -1,0 +1,5 @@
+{
+  "classification": "test_failure",
+  "why": "The owner form no longer rejects a blank telephone, so the controller redirects (302) where the tests expect the form again (200).",
+  "evidence": ["[ERROR] OwnerControllerTests.testProcessCreationFormHasErrors: Status expected:<200> but was:<302>"]
+}
