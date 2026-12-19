@@ -1,13 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { GithubPort } from "./github-port.js";
+import { findMarker, type GithubPort, type ReviewInput } from "./github-port.js";
+
+export type ReplayEffectKind = "pr" | "push" | "comment" | "label" | "issue" | "review" | "merge";
 
 /** One side effect the replay GitHub accepted. */
 export interface ReplayEffect {
   readonly ts: string;
   readonly ws: string;
-  readonly kind: "pr" | "push" | "comment" | "label";
-  /** What makes the effect unique: head branch, branch@sha, issue#marker, issue#label. */
+  readonly kind: ReplayEffectKind;
+  /** What makes the effect unique: head branch, branch@sha, issue#marker, issue#label, marker, pr@sha#marker. */
   readonly key: string;
   readonly number?: number;
 }
@@ -57,8 +59,7 @@ export class ReplayGithub implements GithubPort {
   }
 
   async comment(issueNumber: number, body: string): Promise<void> {
-    const found = /<!-- nightcrawler:[^>]+ -->/.exec(body);
-    await this.record({ kind: "comment", key: `${issueNumber}#${found?.[0] ?? body}` });
+    await this.record({ kind: "comment", key: `${issueNumber}#${findMarker(body) ?? body}` });
   }
 
   async hasLabel(issueNumber: number, label: string): Promise<boolean> {
@@ -67,6 +68,32 @@ export class ReplayGithub implements GithubPort {
 
   async addLabel(issueNumber: number, label: string): Promise<void> {
     await this.record({ kind: "label", key: `${issueNumber}#${label}` });
+  }
+
+  async findIssueByMarker(marker: string): Promise<number | undefined> {
+    return this.effects().find((e) => e.kind === "issue" && e.key === marker)?.number;
+  }
+
+  async openIssue(input: { title: string; body: string }): Promise<number> {
+    const number = 1000 + this.effects().filter((e) => e.kind === "issue").length + 1;
+    await this.record({ kind: "issue", key: findMarker(input.body) ?? input.title, number });
+    return number;
+  }
+
+  async hasReview(prNumber: number, headSha: string, marker: string): Promise<boolean> {
+    return this.effects().some((e) => e.kind === "review" && e.key === `${prNumber}@${headSha}#${marker}`);
+  }
+
+  async postReview(input: ReviewInput): Promise<void> {
+    await this.record({ kind: "review", key: `${input.prNumber}@${input.headSha}#${findMarker(input.body) ?? input.body}` });
+  }
+
+  async isAncestor(sha: string, branch: string): Promise<boolean> {
+    return this.effects().some((e) => e.kind === "merge" && e.key === `${branch}<-${sha}`);
+  }
+
+  async mergeIntoNightIntegration(prNumber: number, headSha: string): Promise<void> {
+    await this.record({ kind: "merge", key: `night-integration<-${headSha}`, number: prNumber });
   }
 
   effects(): ReplayEffect[] {

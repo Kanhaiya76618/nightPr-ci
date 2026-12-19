@@ -24,6 +24,9 @@ const EFFECT_STEP: Readonly<Record<ReplayEffect["kind"], { stage: string; step: 
   pr: { stage: "verify", step: "open-draft-pr" },
   comment: { stage: "deliver", step: "comment" },
   label: { stage: "deliver", step: "add-label" },
+  issue: { stage: "deliver", step: "open-issue" },
+  review: { stage: "deliver", step: "post-review" },
+  merge: { stage: "deliver", step: "merge-night-integration" },
 };
 
 /**
