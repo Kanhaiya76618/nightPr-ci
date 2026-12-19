@@ -25,7 +25,7 @@ It ends with `duplicates: 0` and exit code 0, or it fails with the problems it f
    Verify (tests ×3, push) are replayed from `state/journal.sqlite`; `open-draft-pr`, which was journaled
    `started`, is taken over, and its check-before-act finds the PR already open and reuses it.
 7. It prints the resume line, for example
-   `Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 21 finished steps.`
+   `Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 22 finished steps.`
 8. It counts side effects (push, PR, comment, label: exactly one each) and journal steps that succeeded
    more than once, then prints `duplicates: <n>`.
 

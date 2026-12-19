@@ -30,9 +30,23 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 | Detective: model step with one read-only tool behind the guard, typed Diagnosis, Night Bisect with one journaled activity per probe | `src/workflow/`, `src/investigate/` | `agentStep`, `runOmegaDurableTaskEpoch` |
 | Fixer: Tirion headless (SPEC §6 flags) as a supervised worker; the ChangeSet comes from git and the guard re-checks it | `src/tools/tirion.ts`, `src/tools/changeset.ts` | `SubagentSupervisor`, `createShellSubagentProfile`, `FileSubagentSessionStore`, `LocalSandbox({ inheritEnv: false })` |
 
-The worker still runs recorded cases only: the live adapters (Docker, Tirion, git, OSV, gitleaks) exist and
-are tested, but a live case also needs GitHub delivery, which is M3. Replay mode answers each port from
-`replays/` and never calls Docker, Tirion, git or the network.
+### M3 (proof and delivery)
+
+| Piece | Where | Omega construct |
+|---|---|---|
+| Verifier: guard re-check, tests x3, the Sonar check (SonarQube MCP Server `analyze_code_snippet`, base vs fix), push, draft PR, SonarQube Cloud PR gate (head SHA matched first), eval, proof receipt, promotion decision; one retry with feedback, then park | `src/verify/`, `src/stages/verify-stage.ts` | `createOmegaEvidenceProofReceipt`, `createGroundTruthReceipt`, `decidePromotion`, `createPromotionLedger` |
+| Courier: only the SPEC §8 GitHub actions (push, draft PR, comment, label, issue, COMMENT-only review, guarded merge into `night-integration`), each a journaled check-before-act activity | `src/courier/` | `runOmegaDurableTaskEpoch` |
+| Historian: closed PRs with files and reviews (read-only, ETags), facts, lessons from a `tools: []` model step, stored per workspace and repo; top lessons go into Tirion's prompt and a "Learned from" list into PR text | `src/memory/` | `FileMemoryStore`, `createTenantScopedMemoryStore`, `createProvenanceStampingMemoryStore`, `createExplainableMemoryStore`, `createMemoryWriteGate` |
+| Morning report from the night log, written once (`nightcrawler report <ws> [night]`) | `src/report/` | journaled activity |
+| Read-only Fastify API over a SQLite read model (`state/nc.sqlite`), workspace from the token, SSE with `Last-Event-ID` | `src/api/`, `src/store/read-model.ts` | |
+| UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D | `ui/` | |
+
+The worker still runs recorded cases only: the live adapters (Docker, Tirion, git, OSV, gitleaks, SonarQube,
+GitHub reads) exist and are tested, but there is no live GitHub write client or nightly scheduling yet.
+Replay mode answers each port from `replays/` and never calls Docker, Tirion, git or the network.
+
+The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and public workspaces from
+`NC_PUBLIC_WORKSPACES`. Build the UI with `npm run build:ui`; the API serves `ui/dist`.
 
 ## Requirements
 
@@ -61,8 +75,8 @@ It starts the crew, sends a real `SIGKILL` to the whole process group while Veri
 "open draft PR" call, restarts, waits for the case to finish and counts side effects. Expected ending:
 
 ```text
-Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 21 finished steps.
-side effects: push 1, pr 1, comment 1, label 1
+Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 22 finished steps.
+side effects: push 1, pr 1, comment 1, label 1, merge 1
 duplicates: 0
 ```
 

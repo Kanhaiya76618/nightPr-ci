@@ -41,6 +41,10 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19 (M2): `FileSubagentSessionStore` needs a writable `OMEGA_HOME` for its encryption key and
   fails with `OMEGA_STORE_KEY_UNAVAILABLE` otherwise; `confineShell: "auto"` fails inside another macOS
   sandbox (`sandbox_apply: Operation not permitted`). Clear errors, both.
+- 2026-12-19 (M3): `createMemoryWriteGate().screen({ content: "..." })` type-checks loosely in JS and
+  silently screens nothing; the content must be `{ text }`. A runtime error for a non-object would help.
+- 2026-12-19 (M3): one `skipped` check in a ground-truth receipt turns `decidePromotion` into
+  `needs_human` (`oracle_insufficient`). Reasonable, but worth a line in the promotion docs.
 
 ## Tirion
 
