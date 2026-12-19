@@ -1,0 +1,52 @@
+# NightCrawler crew configuration (our "Jenkinsfile"). Validated with Zod at start-up (src/schemas/config.ts).
+# Secrets are environment variable NAMES only; values never live in this file.
+
+crew:
+  workers: 2          # default: max(1, cpus/2), at most 8
+  apiPort: 8787
+
+workspaces:
+  - id: petclinic-team
+    weight: 1                       # fair-share weight in the queue
+    maxConcurrentCases: 2
+    members: [{ github: Kanhaiya76618, role: owner }]
+    secrets:
+      githubToken: NC_PETCLINIC_GITHUB_TOKEN
+      sonarToken: NC_PETCLINIC_SONAR_TOKEN
+      modelKey: NC_PETCLINIC_MODEL_KEY
+    budgets:
+      perCase: { steps: 30, usd: 1.0 }
+      perNight: { usd: 8.0 }
+    schedule: { cadence: daily, at: "23:00", tz: Asia/Kolkata }
+    deliver:
+      autoMergeTo: night-integration
+      report: [discord, markdown, ui]
+      discordWebhook: NC_PETCLINIC_DISCORD_WEBHOOK
+    repos:
+      - name: petclinic-night
+        github: Kanhaiya76618/spring-petclinic-night
+        sandbox: { image: maven:3.9-eclipse-temurin-17, network: false, cpus: 2, memory: 3g }
+        commands:
+          build: ./mvnw -q -DskipTests compile
+          test: ./mvnw -q test
+        tests: { paths: ["src/test/**"], retries: 3, modifyExisting: false, addNew: true }
+        upgrades: { order: [patch, minor], major: report-only }
+        bisect: { maxProbes: 12, maxMinutes: 60 }
+        guard:
+          maxDiffLines: 200
+          forbiddenPaths: [".env", "**/*.pem", "**/*.key", "**/secrets/**"]
+        learn: { mergedPrs: 50, lessonTtlDays: 90 }
+
+  - id: crew-self
+    weight: 1
+    maxConcurrentCases: 1
+    members: [{ github: Kanhaiya76618, role: owner }]
+    secrets:
+      githubToken: NC_CREW_GITHUB_TOKEN
+      sonarToken: NC_CREW_SONAR_TOKEN
+    budgets:
+      perCase: { steps: 30, usd: 1.0 }
+      perNight: { usd: 4.0 }
+    repos:
+      - name: nightpr-ci
+        github: Kanhaiya76618/nightPr-ci

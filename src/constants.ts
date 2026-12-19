@@ -1,0 +1,36 @@
+/** Every limit the crew uses, in one place (AGENTS.md: constants for every limit). */
+
+/** Omega queue lease window. A killed worker's case is leased again within this window. */
+export const LEASE_VISIBILITY_MS = 15_000;
+/** Heartbeat: renew the lease this often while a case runs. */
+export const LEASE_RENEW_MS = 5_000;
+/** How often an idle worker asks the queue for work. */
+export const WORKER_POLL_MS = 1_000;
+/** A case is dead-lettered after this many lease attempts (a crash costs one attempt). */
+export const CASE_MAX_ATTEMPTS = 10;
+/** Delay before a failed case is retried by the queue. */
+export const CASE_RETRY_MS = 30_000;
+
+/** Child restart backoff: first delay, cap, and the uptime that resets it. */
+export const RESTART_BACKOFF_BASE_MS = 500;
+export const RESTART_BACKOFF_MAX_MS = 30_000;
+export const RESTART_BACKOFF_RESET_AFTER_MS = 60_000;
+/** Most workers one host runs. */
+export const MAX_WORKERS = 8;
+/** How often the supervisor and scheduler look for state/STOP and control requests. */
+export const CONTROL_POLL_MS = 1_000;
+/** Time children get to exit after SIGTERM before the supervisor kills them. */
+export const CHILD_STOP_GRACE_MS = 10_000;
+
+/** Default per-workspace concurrency cap (SPEC §4.2). */
+export const DEFAULT_MAX_CONCURRENT_CASES = 2;
+/** Default API port. */
+export const DEFAULT_API_PORT = 8787;
+
+/** Journal epoch for a stage's activities. Retries with feedback (M3) use a new epoch. */
+export const STAGE_EPOCH_ID = "attempt-1";
+
+/** plug-test: how long to wait for each phase. */
+export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
+/** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */
+export const PLUG_TEST_GITHUB_LATENCY_MS = 4_000;

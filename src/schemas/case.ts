@@ -1,0 +1,100 @@
+import { z } from "zod";
+import { IdSchema } from "./config.js";
+
+export const STAGES = ["trigger", "screen", "reproduce", "investigate", "change", "verify", "deliver"] as const;
+export type StageName = (typeof STAGES)[number];
+
+export const StageStatusSchema = z.enum(["pending", "running", "done", "needs_person", "failed", "skipped"]);
+export type StageStatus = z.infer<typeof StageStatusSchema>;
+
+export const CaseKindSchema = z.enum([
+  "compile_error",
+  "test_failure",
+  "flaky_test",
+  "dependency_break",
+  "sonar_issue",
+  "pr_review",
+  "repo_bug",
+  "security_alert",
+  "infra_error",
+  "unknown",
+]);
+export type CaseKind = z.infer<typeof CaseKindSchema>;
+
+export const CaseIdSchema = z.string().regex(/^[0-9a-f]{12}$/, "a case id is 12 hex chars");
+
+/** What the queue item carries. Never a secret: queue events and checkpoints are plain text. */
+export const CasePayloadSchema = z.strictObject({
+  caseId: CaseIdSchema,
+  workspaceId: IdSchema,
+  repo: IdSchema,
+  kind: CaseKindSchema,
+  title: z.string().min(1),
+  night: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  replayDir: z.string().min(1).optional(),
+});
+export type CasePayload = z.infer<typeof CasePayloadSchema>;
+
+/** The stage tools' common output, checkpointed by the workflow. */
+export const StageOutputSchema = z.object({
+  stage: z.enum(STAGES),
+  status: StageStatusSchema,
+  why: z.string(),
+  steps: z.number().int().min(0),
+  replayedSteps: z.number().int().min(0),
+});
+export type StageOutput = z.infer<typeof StageOutputSchema>;
+
+const TestRunSchema = z.strictObject({
+  exitCode: z.number().int(),
+  failingTests: z.array(z.string()),
+  durationMs: z.number().int().min(0),
+});
+
+/** A recorded case for keyless replay (`replays/<ws>/<repo>/case.json`). */
+export const ReplayCaseSchema = z.strictObject({
+  kind: CaseKindSchema,
+  title: z.string().min(1),
+  signature: z.record(z.string(), z.unknown()),
+  screen: z.strictObject({
+    verdict: z.enum(["clear", "caution", "quarantine"]),
+    findings: z.array(z.strictObject({ check: z.string(), severity: z.string(), detail: z.string() })),
+  }),
+  reproduce: z.strictObject({ runs: z.array(TestRunSchema).min(1), excerpt: z.string() }),
+  verify: z.strictObject({ runs: z.array(TestRunSchema).min(1) }),
+});
+export type ReplayCase = z.infer<typeof ReplayCaseSchema>;
+
+/** The fields we read from Tirion's `--format result-json` (docs/research.md §3). */
+export const TirionResultSchema = z.object({
+  final_text: z.string(),
+  outcome: z.object({ status: z.string() }),
+  exit_classification: z.enum([
+    "success",
+    "incomplete",
+    "failure",
+    "permission_fail",
+    "structured_output_invalid",
+    "budget_cap",
+    "connection_lost",
+    "cancelled",
+  ]),
+  session_id: z.string(),
+  usage: z.object({ session: z.record(z.string(), z.unknown()).optional() }).optional(),
+});
+export type TirionResult = z.infer<typeof TirionResultSchema>;
+
+/** The ChangeSet comes from `git diff --numstat` in the worktree, never from Tirion's summary. */
+export const ChangeSetSchema = z.strictObject({
+  baseSha: z.string().min(7),
+  headSha: z.string().min(7),
+  files: z.array(z.strictObject({ path: z.string(), added: z.number().int(), removed: z.number().int() })),
+});
+export type ChangeSet = z.infer<typeof ChangeSetSchema>;
+
+export const DiagnosisSchema = z.strictObject({
+  classification: CaseKindSchema,
+  why: z.string().min(1),
+  evidence: z.array(z.string()),
+});
+export type Diagnosis = z.infer<typeof DiagnosisSchema>;
