@@ -38,6 +38,32 @@ export class Paths {
   replayGithub(workspaceId: string): string {
     return path.join(this.state, "replay-github", ws(workspaceId), "effects.jsonl");
   }
+  /** Per-workspace HMAC-chained audit ledger (Omega FileOmegaAuditLogStore). */
+  audit(workspaceId: string): string {
+    return path.join(this.state, "audit", `${ws(workspaceId)}.ledger`);
+  }
+  /** The ledger's HMAC key when NC_AUDIT_HMAC_KEY is not set (created 0600). */
+  get auditKey(): string {
+    return path.join(this.state, "audit", "hmac.key");
+  }
+  /** Omega's home (its store key for encrypted files such as subagent sessions). */
+  get omegaHome(): string {
+    return path.join(this.state, "omega-home");
+  }
+  subagentSessions(workspaceId: string): string {
+    return path.join(this.state, "subagents", ws(workspaceId), "sessions.json");
+  }
+  /** Git worktree for a case branch. */
+  work(workspaceId: string, caseId: string): string {
+    return path.join(this.root, "work", ws(workspaceId), CaseIdSchema.parse(caseId));
+  }
+  /** Files Tirion reads and writes for a case: task, result JSON, MCP config. */
+  caseDir(workspaceId: string, caseId: string): string {
+    return path.join(this.state, "cases", ws(workspaceId), CaseIdSchema.parse(caseId));
+  }
+  mirror(workspaceId: string, repo: string): string {
+    return path.join(this.root, "cache", ws(workspaceId), "mirrors", `${IdSchema.parse(repo)}.git`);
+  }
   runLog(workspaceId: string, night: string): string {
     return path.join(this.root, "runs", workspaceId === HOST_LOG_WS ? HOST_LOG_WS : ws(workspaceId), `${night}.jsonl`);
   }
