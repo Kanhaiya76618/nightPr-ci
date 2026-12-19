@@ -32,6 +32,15 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19 (M1): a failed `activity` step is final within its epoch ("cannot replace failed with
   started"), so a retry needs a new `epochId`. A started-but-unfinished step needs `takeOverStepIds`
   after `planOmegaDurableTaskRecovery`. Both are right, but neither is obvious from recipe 42.
+- 2026-12-19 (M2): an edge `condition.path` is resolved against `{ output: ... }`, and a tool step's result
+  sits under `content`, so the working path is `output.content.verdict`. A path like
+  `nodes.screen.content.verdict` (the template syntax) silently matches nothing and the edge is always taken.
+  A warning for a path that never resolves would have saved a spike.
+- 2026-12-19 (M2): `preActionAuthorizer` applies to agent tool calls only, not to workflow `toolStep`
+  nodes. Sensible, but the docs don't say so.
+- 2026-12-19 (M2): `FileSubagentSessionStore` needs a writable `OMEGA_HOME` for its encryption key and
+  fails with `OMEGA_STORE_KEY_UNAVAILABLE` otherwise; `confineShell: "auto"` fails inside another macOS
+  sandbox (`sandbox_apply: Operation not permitted`). Clear errors, both.
 
 ## Tirion
 

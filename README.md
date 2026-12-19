@@ -20,8 +20,19 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 | Timestamped JSONL log `runs/<ws>/<night>.jsonl` with narration events (what, why, source) | `src/log/` | — |
 | Keyless replay: recorded Detective and Tirion results in `replays/` | `src/replay/`, `replays/` | `scriptedModel` from `@future-agi/omega-core/testing` |
 
-The stages are stubs with their final shape: real journaled sub-steps and check-before-act, but they read
-a recorded case instead of Docker, Tirion and GitHub (M2 and M3). Only recorded cases run in M1.
+### M2 (real work)
+
+| Piece | Where | Omega construct |
+|---|---|---|
+| Guard: default-deny authorizer on every model tool call, rules for forbidden paths, existing tests, diff cap, branch scope, tripwires, screen-first and untrusted text; every allow and deny in an HMAC-chained ledger per workspace (`state/audit/<ws>.ledger`) | `src/guard/` | `composePreActionAuthorizers`, `createDefaultDenyPreActionAuthorizer`, `FileOmegaAuditLogStore`, `authorizeOmegaOperation` |
+| Sentinel (Screen): commit identity, imposter commits in the bare mirror, tripwires, exfiltration, gitleaks (redacted), OSV `querybatch`, prompt injection; `clear` / `caution` / `quarantine`, and a quarantined case goes straight to Deliver | `src/sentinel/`, `test/fixtures/sentinel/` | `screenBrowserContent`; workflow edge conditions |
+| Reproducer: tests x3 in a no-network, no-secret container; flaky detection | `src/reproduce/` | `DockerSandbox` (`network: "none"`) |
+| Detective: model step with one read-only tool behind the guard, typed Diagnosis, Night Bisect with one journaled activity per probe | `src/workflow/`, `src/investigate/` | `agentStep`, `runOmegaDurableTaskEpoch` |
+| Fixer: Tirion headless (SPEC §6 flags) as a supervised worker; the ChangeSet comes from git and the guard re-checks it | `src/tools/tirion.ts`, `src/tools/changeset.ts` | `SubagentSupervisor`, `createShellSubagentProfile`, `FileSubagentSessionStore`, `LocalSandbox({ inheritEnv: false })` |
+
+The worker still runs recorded cases only: the live adapters (Docker, Tirion, git, OSV, gitleaks) exist and
+are tested, but a live case also needs GitHub delivery, which is M3. Replay mode answers each port from
+`replays/` and never calls Docker, Tirion, git or the network.
 
 ## Requirements
 
@@ -50,7 +61,7 @@ It starts the crew, sends a real `SIGKILL` to the whole process group while Veri
 "open draft PR" call, restarts, waits for the case to finish and counts side effects. Expected ending:
 
 ```text
-Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 13 finished steps.
+Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 21 finished steps.
 side effects: push 1, pr 1, comment 1, label 1
 duplicates: 0
 ```
