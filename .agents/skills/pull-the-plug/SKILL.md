@@ -13,7 +13,7 @@ step, redo nothing finished, and create no duplicate PR, comment, push or merge.
 | Level | Construct | Key |
 |---|---|---|
 | Night | Omega schedule due state | `scheduleId::taskId::epochId` (epoch = due time) |
-| Case | Omega work queue lease (renewed every ~20 s) | `(workspaceId, caseId)` |
+| Case | Omega work queue lease (`leaseVisibilityMs: 15000`, renewed every 5 s) | `(workspaceId, caseId)` |
 | Stage | Omega workflow checkpoint, temp file + rename | `state/checkpoints/<ws>/<caseId>.json` |
 | Sub-step | Omega journaled activity | hash(task, epoch, step, tenancy) |
 
@@ -27,6 +27,11 @@ step, redo nothing finished, and create no duplicate PR, comment, push or merge.
    - Push → remote branch SHA equals local commit? skip.
    - Merge into `night-integration` → head SHA already an ancestor? skip.
    - Label → already present? skip.
+   - PR review → a review with `<!-- nightcrawler:<caseId>:review -->` already on this head SHA? skip;
+     each finding has its own marker `<!-- nightcrawler:finding:<id> -->`, so a new push never repeats one.
+   - Evidence push to `nightcrawler/evidence` → blob SHA already there? skip.
+   - Witness journey and Sentinel checks: safe to re-run (disposable containers, same output paths),
+     but still journaled so finished ones are replayed, not re-run.
 4. It writes one JSONL line with `idempotentSkip: true|false` and `resumed: true|false`.
 5. It has a test: run it, simulate the crash between the external call and the journal write, run it
    again, assert exactly one external effect.
@@ -35,19 +40,26 @@ step, redo nothing finished, and create no duplicate PR, comment, push or merge.
 
 `sha1(workspaceId + repo + kind + normalizedSignature).slice(0, 12)`, where the signature is:
 compile → first error code + file path (no line numbers); tests → sorted failing test ids; upgrade →
-`groupId:artifactId@from->to`; sonar → issue key. Test: the same failure with shifted line numbers gives
-the same id.
+`groupId:artifactId@from->to`; sonar → issue key; PR review → `pr:<n>:<headSha>`; repo bug → finding
+fingerprint (`rule or pattern + file + normalized snippet`); security alert → `sec:<sha or coordinate>:<check>`.
+Test: the same failure with shifted line numbers gives the same id.
 
 ## Fast resume after restart
 
 - Worker ids are stable per host (`<host>-w1`…), recorded in `state/host.lock`.
-- On start, the supervisor confirms the old pids are dead, then expires leases held by those worker ids
-  so the case is leased again at once (open question Q5 in `docs/research.md`).
+- On start, the supervisor confirms the old pids are dead. Omega's queue only re-leases a case after
+  its lease window ends (`lease()` picks `queued` items only; verified in `docs/research.md` §8), so the
+  case comes back within one window (15 s). Show "Waiting for the old lease to expire (≤ 15 s)" so
+  nobody thinks it's stuck.
+- **Keyless replay for judges:** `npx nightcrawler plug-test --replay` runs the same kill-and-restart test
+  with recorded model and Tirion results (`replays/`) and Omega's scripted models, so it needs no API keys
+  and no Docker. It must print `duplicates: 0`.
 - The worker loads the checkpoint, calls `runner.resume(...)`, and the journal replays finished
   activities. `planOmegaDurableTaskRecovery` names steps that started but never finished: run
   check-before-act for each, then take them over.
 - Print, log, show in the UI and put in the report:
-  `Resumed case <id> at <Stage> (stage <n> of 6). Skipped <k> finished stages and <m> finished steps.`
+  `Resumed case <id> at <Stage> (stage <n> of 7). Skipped <k> finished stages and <m> finished steps.`
+  The seven stages: trigger, screen, reproduce, investigate, change, verify, deliver.
 
 ## Stopping
 

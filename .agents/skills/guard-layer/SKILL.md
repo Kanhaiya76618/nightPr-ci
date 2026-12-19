@@ -37,11 +37,17 @@ Check recipe 14 (`createDefaultDenyPreActionAuthorizer`) and recipe 19 (`createS
 | Diff cap | More than `guard.maxDiffLines` (200) changed lines | Park with a plan |
 | Branch scope | Commit/push to anything but `nightcrawler/*` or `night-integration` | Refuse, audit |
 | No force-push | Any non-fast-forward push | No code path exists |
-| GitHub actions | Anything except `openDraftPR`, `openIssue`, `comment`, `addLabel`, `mergeIntoNightIntegration` | No code path exists |
+| GitHub actions | Anything except `openDraftPR`, `openIssue`, `comment`, `addLabel`, `postReview`, `mergeIntoNightIntegration` and pushes to `nightcrawler/*` | No code path exists |
+| Reviews are comments | `postReview` with any `event` but `"COMMENT"`; the parameter's type is the literal `"COMMENT"`, so this can't compile | No code path exists |
+| Screen first | Any Docker, Tirion or Chromium call for a case whose Screen verdict is missing or `quarantine` | Refuse, audit |
+| Tripwire paths | Tirion's diff touches `.github/workflows/**`, `mvnw`, `.mvn/wrapper/**`, `gradlew`, `gradle/wrapper/**`, git hooks, `.vscode/tasks.json`, Dockerfiles, adds a build plugin or repository, or adds lifecycle scripts; upgrade cases may change version numbers only | Park, audit |
+| Proof tests | A Hunter proof-test diff that touches any non-test file, or edits an existing test | Refuse |
+| Untrusted text | A model step for a case flagged for prompt injection is offered any write tool | Refuse |
 | Merge precondition | `mergeIntoNightIntegration` without a passing Cloud PR gate **and** a promote decision from the promotion kernel | Refuse |
 | Workspace scope | Any read/write of another workspace's repo, files, secrets or queue items | Refuse, audit, alert |
 | Budgets | Case over 30 steps or $1.00; workspace night over $8.00 (Omega ledger + Tirion `usage.session`) | Stop case, report |
-| Network | Build/test container with network; Tirion without `--allow-network=deny` | Refuse |
+| Network | Build/test container with network; Tirion without `--allow-network=deny`; Witness Chromium on a network that isn't `--internal` | Refuse |
+| Container secrets | Any secret in a build, test, app or browser container's environment or mounts | Refuse |
 | Timeouts | External call without a timeout | Code review rule; lint if possible |
 
 ## After every Tirion run
@@ -54,7 +60,16 @@ changed-line count, touched paths against test paths and forbidden paths, and th
 - Values never appear in prompts, checkpoints, journal entries, logs, reports or traces.
 - The log writer scrubs known token shapes (GitHub `ghp_`, `github_pat_`, `gho_`, Sonar `squ_`,
   `sk-` model keys) and every value in the workspace's secret store.
-- Tirion gets only its model key and Vortex token via `LocalSandbox.secretEnv`.
+- Tirion gets only its model key and a read-only `SONARQUBE_TOKEN` (for the SonarQube MCP Server) via
+  `LocalSandbox.secretEnv`.
+- Omega gotchas (`docs/research.md` §8):
+  - Set `syscallPrincipal` whenever you pass a `syscallTable`. Without it no syscall check runs and the
+    audit ledger stays empty.
+  - `composePreActionAuthorizers()` with no arguments allows everything, so a test asserts our list is
+    never empty.
+  - An authorizer that throws aborts the whole run, so catch inside it and deny.
+- The GitHub fine-grained token has Contents, Pull requests and Issues read/write and Metadata read, and
+  **no Workflows permission**, so even a bug in our code can't change `.github/workflows/`.
 
 ## Writing a guard test
 

@@ -12,7 +12,7 @@ Verified against Omega v1.5.0 (commit `2ea32f6`). The full table with sources is
 
 | Job | Use | Don't use |
 |---|---|---|
-| The six stages of one case | `defineWorkflow` + `AgentWorkflowRunner` with our own checkpoint saver, `.resume()` after a crash | One long `DurableRunController` run (resumes only after the latest tool turn) |
+| The seven stages of one case | `defineWorkflow` + `AgentWorkflowRunner` with our own checkpoint saver, `.resume()` after a crash | One long `DurableRunController` run (resumes only after the latest tool turn) |
 | A side effect inside a stage (test run, push, PR, comment, merge, bisect probe) | `runOmegaDurableTaskEpoch` activity on `SqliteOmegaDurableTaskJournalStore` | A plain `await` (re-runs after a crash) |
 | Queue of cases across workspaces | `createWorkQueue` + `createWorkQueueSqliteEventStore` | An in-memory array, Redis, BullMQ |
 | "Is tonight due for this workspace?" | `omegaDurableTaskScheduleDueState(schedule, now)` | `setInterval` with our own date maths |
@@ -24,6 +24,10 @@ Verified against Omega v1.5.0 (commit `2ea32f6`). The full table with sources is
 | "Promote this fix?" | `createOmegaEvidenceProofReceipt` + `createPromotionLedger` + `decidePromotion` | A boolean in a JSON file |
 | Traces | Env vars `FI_API_KEY`, `FI_SECRET_KEY`, `OMEGA_FI_CAPTURE_CONTENT=true`, `FI_PROJECT_NAME` | Hand-written spans for Omega runs |
 | Tests with no API key | `scriptedModel`, `liveOrScripted` from `@future-agi/omega-core/testing` | Real model calls in unit tests |
+| Historian lessons | `@future-agi/omega-memory`: `FileMemoryStore` + `createTenantScopedMemoryStore` + `createProvenanceStampingMemoryStore` + `createExplainableMemoryStore`, `createMemoryWriteGate`, `metadata.expiresAt` (recipes 22, 25, 29, 32, 33) | A prompt file of rules |
+| Witness browser | `@future-agi/omega-browser-tools-provider` (`createGovernedBrowserAgent` with `allowedOrigins`), `createRecordingBrowserSessionProvider` + `createAgentBrowserJsonlStateStore` | An unrecorded Playwright script with open network |
+| Prompt-injection flags | `screenBrowserContent(text)` from core | Our own regex list |
+| Admitting Tirion as a worker | `@future-agi/omega-code-worker-adapter` manifest + `omega delegated-work code-worker-admit` | Skipping admission |
 
 ## Pattern: the case workflow and its saver (recipe 39)
 
@@ -113,8 +117,10 @@ const lease = queue.lease(workerId, { tenantId: eligibleWs }); // only workspace
 queue.complete(lease.leaseId); // or queue.fail(lease.leaseId, reason, { retryInMs: 30_000 })
 ```
 
-On host start the supervisor calls `queue.expireLeases(...)` for leases held by its own dead worker ids,
-so a killed case continues within seconds (open question Q5 in `docs/research.md`).
+`queue.expireLeases(...)` only sweeps leases whose window has already passed (source: `queue.ts:613`), so
+it can't take a live lease back early. Use `leaseVisibilityMs: 15000` with `renewLease` every 5 s: a killed
+case is leased again within about 15 s. The log says it's waiting, so it doesn't look stuck
+(`docs/research.md` §8).
 
 ## Pattern: nightly schedule (recipe 41)
 

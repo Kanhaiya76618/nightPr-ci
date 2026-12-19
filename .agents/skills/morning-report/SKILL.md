@@ -14,12 +14,16 @@ One report per workspace per night, delivered at the end of the night to the Dis
 1. **Header**: night, workspace, hours run, cases, spend vs budget, crashes and resumes.
 2. **❌ What went wrong**, first, never hidden: refused fixes, failed evals, infra errors, timeouts,
    dead-lettered cases, budget stops.
-3. **⚠️ Needs you**: major upgrades with plans, flaky tests with history, PRs waiting for review,
-   anything an agent wanted to ask.
-4. **✅ Fixed**: each with the gates it passed (tests ×3, Tirion Vortex, SonarQube gate, eval), the
-   culprit commit if bisected, and the PR link.
-5. **📈 Health**: weather icons for the last nights.
-6. **🔁 Durability**: every kill and resume with times, and `duplicates: 0`.
+3. **🛡️ Security** (only when Sentinel quarantined or cautioned something): what was held back and
+   why, in plain words, and "nothing from it ran". Never a secret value, never exploit detail.
+4. **⚠️ Needs you**: major upgrades with plans, flaky tests with history, PRs waiting for review.
+5. **✅ Fixed**: each with the gates it passed (tests ×3, Witness, the Sonar check, SonarQube gate, eval),
+   the culprit commit if bisected, and the PR link.
+6. **🐞 Bugs found**: confirmed bugs (each proved by a test that failed before the fix) with PR or
+   review links and "learned from" PRs; then a count of "suspected, not proven" behind a link.
+7. **❓ Questions for you**: what agents weren't sure about, with the default they took.
+8. **📈 Health**: weather icons for the last nights.
+9. **🔁 Durability**: every kill and resume with times, and `duplicates: 0`.
 
 ## Rules
 
@@ -41,10 +45,14 @@ Ran 7h 12m unattended · 14 cases · $3.40 of $8.00 · 1 crash, resumed
   • Fix for 7c1e failed eval twice (weakened an assertion): refused, parked → case link
 ⚠️ Needs you
   • Spring Boot 2.7 → 3.x is a major upgrade: plan in issue #35
-✅ Fixed (tests ×3 · Vortex clean · Sonar gate ✓ · eval ✓ · receipt)
+🛡️ Security
+  • Held back commit 9e1f0aa: look-alike author, unsigned, adds a plugin that calls out. Nothing ran.
+✅ Fixed (tests ×3 · Witness · Sonar check ✓ · Sonar gate ✓ · eval ✓ · receipt)
   • Compile error from a1b2c3d (bisect: 6 probes) → PR #31
+🐞 Bugs found (proved by a failing test)
+  • Owner page 500s with no pets → PR #36 (learned from PR #41)
 📈 ☀️ ⛅ ☀️
-🔁 03:12 killed · 03:13 resumed at Verify (5/6), skipped 4 stages, 0 duplicates
+🔁 03:12 killed · 03:13 resumed at Verify (6/7), skipped 5 stages, 0 duplicates
 ```
 
 ## Extras if there is time

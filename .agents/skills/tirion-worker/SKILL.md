@@ -1,12 +1,13 @@
 ---
 name: tirion-worker
-description: How the Fixer agent runs Sonar's Tirion coding agent headless as a supervised Omega worker, how to read its result JSON and Vortex (SonarQube) analysis, and how to keep it safe. Use when writing or changing src/tools/tirion*, src/stages/change*, the Tirion settings file, or a Tirion prompt template.
+description: How the Fixer agent runs Sonar's Tirion coding agent headless as a supervised Omega worker, how to read its result JSON, how it checks its own code with the SonarQube MCP Server, and how to keep it safe. Use when writing or changing src/tools/tirion*, src/stages/change*, the Tirion settings file, or a Tirion prompt template.
 ---
 
 # Tirion as the Fixer's worker
 
 Sources: tirioncode.com/docs/automation, /reference/automate/headless, /reference/automate/machine-output,
-/reference/extending/vortex (read 2026-12-18). Summary in `docs/research.md` §3.
+/reference/extending/vortex (read 2026-12-18); /reference/extending/mcp, /reference/extending/skill-discovery,
+/reference/models/local-and-offline (read 2026-12-19). Summary in `docs/research.md` §3 and §8.
 
 ## The command
 
@@ -16,7 +17,7 @@ tirion -C "$WORKTREE" --prompt - \
   --access workspace --prompt-permission-mode fail-on-ask \
   --shell-sandbox required --allow-network=deny \
   --timeout 900 --max-model-requests 40 \
-  --output-schema @schemas/changeset.schema.json \
+  --mcp-config @"$CASE_DIR/tirion-mcp.json" \
   --extra-instructions "$(cat "$CASE_DIR/guard-rules.md")" --ephemeral
 ```
 
@@ -30,6 +31,11 @@ tirion -C "$WORKTREE" --prompt - \
 - Set `--access` explicitly: first-run setup can make a different default on another machine.
 - No general `--model` flag: pick the model in the settings file the worker uses (`TIRION_SETTINGS_PATH`)
   with `[model_profiles.*]` and `[roles]`, or `--build-provider-profile` / `--build-base-model`.
+- **No `--output-schema`.** Local models refuse it ("cannot honor a schema on a turn that offers
+  tools"). We build the ChangeSet from `git diff --numstat` in the worktree instead.
+- **Model:** a hosted model for the Fixer, set in the worker's settings TOML (`[provider_profiles.*]`,
+  `[model_profiles.*]`, `[roles] build = "…"`). A local Ollama model also works and costs $0 in Tirion's
+  accounting; Tirion's prompts start above 10k tokens, so give Ollama a large `num_ctx`.
 
 ## Running it under Omega (recipe 52)
 
@@ -42,13 +48,14 @@ const tirion = createShellSubagentProfile({
   args: ["-C", worktree, "--prompt", "-", "--format", "result-json", "--result-file", resultFile,
          "--access", "workspace", "--prompt-permission-mode", "fail-on-ask",
          "--shell-sandbox", "required", "--allow-network=deny",
-         "--timeout", "900", "--max-model-requests", "40", "--ephemeral"],
-  env: { TIRION_SETTINGS_PATH: settingsPath, TIRION_VORTEX_CLOUD: "eu" },
+         "--timeout", "900", "--max-model-requests", "40",
+         "--mcp-config", `@${mcpConfigFile}`, "--ephemeral"],
+  env: { TIRION_SETTINGS_PATH: settingsPath },
   timeoutMs: 16 * 60_000,
 });
 const sandbox = new LocalSandbox({
   mode: "local", root: worktree, inheritEnv: false,
-  secretEnv: [modelKeyEnvName, "TIRION_VORTEX_TOKEN", "TIRION_VORTEX_ORGANIZATION", "TIRION_VORTEX_PROJECT"],
+  secretEnv: [modelKeyEnvName, "SONARQUBE_TOKEN"], // read-only token for the SonarQube MCP Server
   confineShell: "auto", extraWritablePaths: [tirionHome],
 });
 const supervisor = new SubagentSupervisor({ store: new FileSubagentSessionStore(`state/subagents/${ws}/sessions.json`) });
@@ -66,30 +73,51 @@ Parse `tirion-result.json` with Zod. Decide on these fields, not only the exit c
 |---|---|
 | `exit_classification` | `success` → continue. `permission_fail`, `budget_cap`, `structured_output_invalid`, `failure` → park with reason. `connection_lost` (exit `75`) → one safe rerun |
 | `outcome.status` | `completed`, `incomplete`, `failed`, `cancelled` |
-| `structured_output` | The ChangeSet (files touched, summary, tests added) matching our schema |
+| ChangeSet | Not from Tirion: computed from `git diff --numstat <base>..HEAD` in the worktree, then checked by the guard |
 | `usage.session` | Cost: add to the workspace's night ledger |
-| `vortex.analysis` | `scope == "task_changes"` and `change_status == "clean"` is gate 3. Other values: `findings`, `partial`, `stale`, `failed`, `not_run` |
+| `vortex` | Only for an organization with Vortex (paid): then `analysis.scope == "task_changes"` and `change_status == "clean"` is also required. Otherwise ignore it |
 | `session_id` | Store it with the case for Replay |
 
 Exit codes: `0` ok, `1` stopped short or failed, `2` bad command, `3` unknown name, `75` provider lost
 (safe to rerun), `130` SIGINT, `143` SIGTERM or `--timeout`.
 
-## Vortex (SonarQube inside Tirion)
+## Sonar in Tirion's loop (SonarQube MCP Server)
 
-- One-time setup: `printf '%s' "$SONAR_TOKEN" | tirion vortex setup --cloud eu --organization <org> --project <key>`,
-  then `tirion vortex status` (exit 0 = ready).
-- Headless env overrides: `TIRION_VORTEX_TOKEN`, `TIRION_VORTEX_CLOUD`, `TIRION_VORTEX_ORGANIZATION`,
-  `TIRION_VORTEX_PROJECT`, `TIRION_VORTEX_PROJECT_ROOT`. Missing values mean the run continues
-  **without** Vortex, so the Verifier must check `vortex.phase` and refuse to count gate 3 as passed.
-- Availability on a free SonarQube Cloud org is unverified (open question Q1). If it's unavailable,
-  say so in the README and the report.
+Sonar Vortex is a paid add-on (SonarQube Cloud Enterprise or annual Team plan), so we don't depend on it.
+Tirion gets the **SonarQube MCP Server** in headless runs instead.
+
+`tirion-mcp.json` is passed with `--mcp-config @file` (format: tirioncode.com/reference/extending/mcp).
+It defines one stdio server, `sonarqube`, started as
+`docker run --init -i --rm -e SONARQUBE_TOKEN -e SONARQUBE_ORG sonarsource/sonarqube-mcp:<pinned tag>`.
+
+**Allowed tools:** read-only ones only:
+- `analyze_code_snippet`: local analysis, Java included, no Vortex needed. It's marked deprecated
+  upstream, so pin the image tag.
+- `show_rule`.
+- `search_sonar_issues_in_projects`.
+
+Never allow `change_sonar_issue_status`, `change_security_hotspot_status`, `create_webhook` or
+`toggle_automatic_analysis`.
+
+**Rules:**
+- Workspace access starts MCP calls at "ask", so with `fail-on-ask` they're refused unless allowed with
+  `--allow-tool` (exact name syntax: open question Q14).
+- A required server that fails to start makes the run exit `1`, so mark it optional: a Sonar outage must
+  not stop a fix.
+- `SONARQUBE_TOKEN` is a read-only user token, passed via `secretEnv`. A stdio MCP server runs outside
+  Tirion's shell sandbox, which is why it gets nothing else.
+- The prompt tells Tirion: "Before you finish, run `analyze_code_snippet` on each file you changed and
+  fix any new issues." The Verifier still runs the same check itself (Gate 4); Tirion's word never counts.
+- For an organization with Vortex, add the `TIRION_VORTEX_*` variables and also require
+  `vortex.analysis.change_status == "clean"`.
 
 ## The task prompt (template)
 
 Include, in this order: the case title and class; the plain-English "Why" with evidence lines; the
 failing output (trimmed); the culprit commit diff if Night Bisect found one; the guard rules (never edit
 existing tests or test config; at most 200 changed lines; don't touch forbidden paths; keep SonarQube
-checks clean); what "done" means (build and the named tests pass); the ChangeSet schema. On a retry,
+checks clean); what "done" means (build and the named tests pass); a short summary for the log (we
+don't parse it). On a retry,
 add the failing evidence from Verify (test output, Sonar issues with rule keys, eval reason).
 
 ## Caveats
@@ -99,5 +127,8 @@ add the failing evidence from Verify (test output, Sonar issues with rule keys, 
 - `AGENTS.md` in the **target** repo will be read by Tirion too. That is fine; our guard rules go in
   `--extra-instructions`.
 - The guard re-checks the diff after every run, whatever Tirion reports.
+- Skills: Tirion reads `.tirion/skills/` or `.agents/skills/` (from the workspace up to the git root),
+  not `.claude/skills/`. Ours live in `.agents/skills/`.
+- Inside a container that already isolates it, use `--shell-sandbox external` (report, unverified).
 - Admission (recipe 53): run `omega delegated-work code-worker-admit` once on a trial task and keep the
   record in `docs/` as evidence that Tirion was admitted before it got real work.

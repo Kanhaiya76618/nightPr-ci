@@ -13,7 +13,8 @@ Roles: `owner` (configure), `operator` (run, stop, restart, replay), `viewer` (r
 | Thing | Shape |
 |---|---|
 | SQLite rows | `workspace_id TEXT NOT NULL`, first column of every index |
-| Files | `state/checkpoints/<ws>/`, `work/<ws>/`, `cache/<ws>/`, `runs/<ws>/`, `reports/<ws>/`, `replays/<ws>/`, `state/audit/<ws>.ledger` |
+| Files | `state/checkpoints/<ws>/`, `work/<ws>/`, `cache/<ws>/`, `runs/<ws>/`, `reports/<ws>/`, `replays/<ws>/`, `state/audit/<ws>.ledger`, `state/memory/<ws>/`, `state/browser/<ws>/`, `state/sentinel/<ws>/`, `evidence/<ws>/` |
+| Memory | Omega memory records with scope `workspace` and `workspaceId = ws`; agents read only through `createTenantScopedMemoryStore(store, { workspaceId })` |
 | Queue items | `tenantId: ws` |
 | Journal keys | the workspace in the epoch's tenancy |
 | Case id | fingerprint includes `ws` |
@@ -40,6 +41,9 @@ query string alone. A test proves that a member of workspace A gets 404 for any 
   for workspaces under their cap. Count active leases per workspace from the queue, not from memory.
 - Priorities: P0 default branch red, P1 failing PR, P2 branch failure, P3 dependency upgrade, P4 Sonar improvement.
 - Backpressure: at most 50 open cases per workspace per night; the rest are counted in the report.
+- Chromium is the heaviest resource: a host-wide `browserSlots` semaphore (default 2), leased fairly
+  per workspace like cases. Live-view frames go to disk; SSE carries only frame URLs, so viewers never
+  slow a run.
 
 ## Rule 4: the API never does heavy work
 
