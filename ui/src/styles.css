@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; --ink: #3b2a5a; }
+body { margin: 0; }
+header { display: flex; gap: 1rem; align-items: center; padding: 0.5rem 1rem; background: var(--ink); color: #fff; flex-wrap: wrap; }
+header a { color: #cfe8ff; }
+h1 { font-size: 1.2rem; margin: 0; }
+main { padding: 1rem; max-width: 1100px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid #8884; }
+.status { padding: 0.1rem 0.45rem; border-radius: 0.8rem; font-size: 0.85rem; white-space: nowrap; }
+.status-done { background: #3fb27f33; }
+.status-running { background: #f0a83033; }
+.status-needs_person { outline: 1px solid #f0a830; }
+.status-failed { background: #e0524d33; }
+.status-skipped { outline: 1px dashed #888; color: #888; }
+.pipeline li, .theatre li { margin: 0.4rem 0; }
+.why { color: #888; margin: 0.1rem 0; }
+.source { margin-left: 0.4rem; font-size: 0.8rem; }
+.banner { background: #f0a83022; padding: 0.4rem; }
+.glim { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; align-items: flex-end; }
+.glim-button { background: none; border: 0; cursor: pointer; padding: 0; }
+.glim-bubble { max-width: 280px; background: #1e1830; color: #fff; padding: 0.5rem; border-radius: 0.5rem; margin-bottom: 0.3rem; }
+.glim-bubble a { color: #cfe8ff; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
