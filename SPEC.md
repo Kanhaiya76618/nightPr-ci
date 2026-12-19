@@ -338,12 +338,12 @@ tirion -C "$WORKTREE" --prompt - \
 1. **Four levels of saved progress** (details in `docs/architecture.md` §6): night (schedule epoch),
    case (queue lease), stage (workflow checkpoint, temp file + rename) and sub-step (journaled activity
    with an idempotency key that includes the workspace).
-2. **Case ID = fingerprint:** `case_id = sha1(workspaceId + repo + kind + normalized_signature).slice(0, 12)`.
+2. **Case ID = fingerprint:** `case_id = sha256(workspaceId + repo + kind + normalized_signature).slice(0, 12)`.
    - Compile: first error code + file path (no line numbers).
    - Tests: sorted list of failing test IDs.
    - Upgrade: `groupId:artifactId@fromVersion->toVersion`.
    - Sonar: issue key.
-   - PR review: `pr:<number>:<headSha>`; each finding: `sha1(rule or pattern + file + normalized snippet)`.
+   - PR review: `pr:<number>:<headSha>`; each finding: `sha256(rule or pattern + file + normalized snippet).slice(0, 40)`.
    - Repo bug: the finding's fingerprint (never reported twice across nights).
    - Security alert: `sec:<commitSha or coordinate>:<checkId>`.
    - Learn job: `learn:<repo>:<lastMergedPr>`.
@@ -511,7 +511,7 @@ interface ScreenVerdict {
 }
 
 interface Finding {
-  id: string;                       // sha1(rule or pattern + file + normalized snippet)
+  id: string;                       // sha256(rule or pattern + file + normalized snippet), 40 hex chars
   source: "sonar" | "hotspot" | "pattern" | "pr_diff";
   file: string; line?: number; sonarRule?: string; lessonIds?: string[];
   claim: string;                    // what is wrong, in one sentence

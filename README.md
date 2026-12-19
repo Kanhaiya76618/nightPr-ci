@@ -50,7 +50,7 @@ It starts the crew, sends a real `SIGKILL` to the whole process group while Veri
 "open draft PR" call, restarts, waits for the case to finish and counts side effects. Expected ending:
 
 ```text
-Resumed case 280058eb0668 at Verify (stage 6 of 7). Skipped 5 finished stages and 13 finished steps.
+Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 13 finished steps.
 side effects: push 1, pr 1, comment 1, label 1
 duplicates: 0
 ```

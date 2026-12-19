@@ -617,7 +617,7 @@ with a **bug report**: what is wrong, where, how it was proved (failing output b
 the PRs it learned from, and improvement notes. Leads that couldn't be proved are listed in the report
 under "Suspected, not proven", with their evidence.
 
-**Fingerprints:** `pr_review` = `pr:<n>:<headSha>`; a finding = `sha1(rule or pattern + file +
+**Fingerprints:** `pr_review` = `pr:<n>:<headSha>`; a finding = `sha256(rule or pattern + file +
 normalized snippet)`; `repo_bug` = the finding's fingerprint, so the same bug is never reported twice
 across nights.
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   caseId,
@@ -15,6 +16,17 @@ describe("case fingerprints (SPEC §7)", () => {
     const id = caseId("petclinic-team", "petclinic-night", "test_failure", "a,b");
     expect(id).toMatch(/^[0-9a-f]{12}$/);
     expect(caseId("petclinic-team", "petclinic-night", "test_failure", "a,b")).toBe(id);
+  });
+
+  it("is the first 12 hex chars of SHA-256 over the NUL-joined parts", () => {
+    const expected = createHash("sha256").update("ws\u0000repo\u0000test_failure\u0000a,b").digest("hex").slice(0, 12);
+    expect(caseId("ws", "repo", "test_failure", "a,b")).toBe(expected);
+  });
+
+  it("keeps a finding fingerprint 40 hex chars long, from SHA-256", () => {
+    const id = findingFingerprint("S2259", "src/A.java", "a = b");
+    expect(id).toMatch(/^[0-9a-f]{40}$/);
+    expect(id).toBe(createHash("sha256").update("S2259\u0000src/A.java\u0000a = b").digest("hex").slice(0, 40));
   });
 
   it("differs per workspace, repo and kind", () => {

@@ -2,15 +2,20 @@ import { createHash } from "node:crypto";
 import type { CaseKind } from "../schemas/case.js";
 
 /**
- * Case ids are fingerprints (SPEC §7): `sha1(workspaceId + repo + kind + normalizedSignature)`, first 12 hex
+ * Case ids are fingerprints (SPEC §7): `sha256(workspaceId + repo + kind + normalizedSignature)`, first 12 hex
  * chars. The parts are joined with a NUL byte so ("ab", "c") and ("a", "bc") never produce the same id.
  */
 export function caseId(workspaceId: string, repo: string, kind: string, normalizedSignature: string): string {
-  return sha1([workspaceId, repo, kind, normalizedSignature].join("\u0000")).slice(0, 12);
+  return sha256([workspaceId, repo, kind, normalizedSignature].join("\u0000")).slice(0, CASE_ID_LENGTH);
 }
 
-export function sha1(text: string): string {
-  return createHash("sha1").update(text, "utf8").digest("hex");
+/** Hex length of a case id. */
+export const CASE_ID_LENGTH = 12;
+/** Hex length of a finding fingerprint (kept at its earlier length). */
+export const FINDING_ID_LENGTH = 40;
+
+export function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 /** Compile: first error code + file path, never line or column numbers. */
@@ -44,9 +49,9 @@ export function learnSignature(repo: string, lastMergedPr: number): string {
   return `learn:${repo}:${lastMergedPr}`;
 }
 
-/** A finding (and a repo bug case): `sha1(rule or pattern + file + normalized snippet)`. */
+/** A finding (and a repo bug case): `sha256(rule or pattern + file + normalized snippet)`, first 40 hex chars. */
 export function findingFingerprint(ruleOrPattern: string, file: string, snippet: string): string {
-  return sha1([ruleOrPattern, normalizePath(file), normalizeSnippet(snippet)].join("\u0000"));
+  return sha256([ruleOrPattern, normalizePath(file), normalizeSnippet(snippet)].join("\u0000")).slice(0, FINDING_ID_LENGTH);
 }
 
 /**
