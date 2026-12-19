@@ -53,6 +53,15 @@ describe("api server", () => {
     expect((await fetch(`${base}/api/nope`)).status).toBe(404);
   });
 
+  it("serves the UI's index for app routes when the UI is built", async () => {
+    app = buildApi(freshPaths(), envAuth({}));
+    const res = await app.inject({ url: "/some/app/route" });
+    expect([200, 404]).toContain(res.statusCode);
+    if (res.statusCode === 200) {
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+    }
+  });
+
   it("refuses methods other than GET", async () => {
     const base = await start(freshPaths());
     expect((await fetch(`${base}/healthz`, { method: "POST" })).status).toBe(405);

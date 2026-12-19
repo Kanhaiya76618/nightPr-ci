@@ -139,6 +139,9 @@ function serveUi(app: FastifyInstance): void {
   const dist = path.join(packageRoot(), "ui", "dist");
   const types: Readonly<Record<string, string>> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
   app.get<{ Params: { "*": string } }>("/*", async (req, reply) => {
+    if (req.params["*"].startsWith("api/")) {
+      return reply.code(404).send({ error: "not found" });
+    }
     const rel = req.params["*"] === "" ? "index.html" : req.params["*"];
     const file = path.resolve(dist, rel);
     const target = file.startsWith(`${dist}${path.sep}`) && existsSync(file) ? file : path.join(dist, "index.html");
