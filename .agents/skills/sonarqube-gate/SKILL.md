@@ -19,8 +19,9 @@ Sonar appears in four places. Know which one you are touching.
 
 - Base `https://sonarcloud.io`, header `Authorization: Bearer <token>`. Token per workspace, never logged.
 - On HTTP 429 back off for minutes. Retries only for reads.
-- Both organizations must be on the **OSS plan** (free, public repos only). On the Free plan a pull request
-  is analysed only after it's merged into main.
+- Organization `kanhaiya76618`, Free plan (unlimited public lines of code; no separate OSS plan is
+  offered). Project keys: `Kanhaiya76618_nightPr-ci`, `Kanhaiya76618_spring-petclinic-night`. The target
+  scans from `.github/workflows/sonar.yml` (automatic analysis off). Confirm PR analysis on the first PR.
 
 | Purpose | Call |
 |---|---|

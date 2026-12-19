@@ -24,8 +24,10 @@ Findings and sources: [`docs/research.md`](docs/research.md) §8.
    server with read-only tools to check its own work, and the Verifier runs the check itself. Vortex is
    used only when an organization has it. If the MCP server is down, Gate 4 shows "skipped" in grey and
    the SonarQube Cloud PR gate (Gate 5) still decides.
-2. **Both SonarQube Cloud organizations go on the free OSS plan.** On the Free plan a pull request is
-   analysed only after it's merged into main. The target fork scans with the Maven plugin
+2. **SonarQube Cloud: organization `kanhaiya76618` on the Free plan** (it now covers unlimited public
+   lines of code; there is no separate OSS plan to pick). Projects: `Kanhaiya76618_nightPr-ci` and
+   `Kanhaiya76618_spring-petclinic-night`. Whether Free analyses PRs on public repos is checked on the
+   first draft PR. The target fork scans with the Maven plugin
    (`sonar-maven-plugin:sonar`).
 3. **Skills live in `.agents/skills/`**, where Tirion looks. `.claude/skills` is a link to it for
    Claude Code.
