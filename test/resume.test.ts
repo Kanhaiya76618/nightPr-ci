@@ -58,7 +58,7 @@ describe("resume after a crash", () => {
     const outcome = await runCase(payload, deps(github()));
     expect(outcome.status).toBe("succeeded");
     const effects = readEffects(paths.replayGithub(WS));
-    expect(effects.map((e) => e.kind).sort()).toEqual(["comment", "label", "pr", "push"]);
+    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "pr", "push"]);
     const started = logLines().filter((l) => l.event === "stage.started").map((l) => l.stage);
     expect(started).toEqual(["trigger", "screen", "reproduce", "investigate", "change", "verify", "deliver"]);
     expect(logLines().some((l) => l.event === "narrate" && l.what !== undefined && l.why !== undefined)).toBe(true);
@@ -91,7 +91,7 @@ describe("resume after a crash", () => {
 
     const effects = readEffects(paths.replayGithub(WS));
     expect(duplicateEffects(effects)).toEqual([]);
-    expect(effects.map((e) => e.kind).sort()).toEqual(["comment", "label", "pr", "push"]);
+    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "pr", "push"]);
 
     const lines = logLines();
     const startedStages = lines.filter((l) => l.event === "stage.started").map((l) => l.stage);

@@ -11,7 +11,7 @@ const worktree = arg("-C");
 const resultFile = arg("--result-file");
 const task = readFileSync(0, "utf8");
 const log = path.join(path.dirname(resultFile), "fake-tirion-calls.jsonl");
-appendFileSync(log, `${JSON.stringify({ args, task, envKeys: Object.keys(process.env).sort() })}\n`);
+appendFileSync(log, `${JSON.stringify({ args, task, envKeys: Object.keys(process.env).sort((a, b) => a.localeCompare(b)) })}\n`);
 
 const lostMarker = path.join(path.dirname(resultFile), "lost-once");
 if (process.env.FAKE_TIRION_MODE === "lost-once" && !existsSync(lostMarker)) {

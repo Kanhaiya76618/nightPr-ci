@@ -40,7 +40,7 @@ export function pendingRequests(paths: Paths, workspaceId: string): PendingReque
   }
   return readdirSync(dir)
     .filter((name) => name.endsWith(".json"))
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .map((name) => parseRequest(path.join(dir, name), workspaceId));
 }
 

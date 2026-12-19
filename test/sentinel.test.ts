@@ -23,12 +23,12 @@ function load(name: string) {
   return { expect: raw.expect, ...RecordedScreenSchema.parse(raw) };
 }
 
-const fixtures = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
+const fixtures = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort((a, b) => a.localeCompare(b));
 
 describe("Sentinel fixtures (one per check, plus a clean commit)", () => {
   it("has a fixture for every check and a clean one", () => {
     const fired = new Set(fixtures.flatMap((f) => load(f).expect.checks));
-    expect([...fired].sort()).toEqual([...SENTINEL_CHECKS].sort());
+    expect([...fired].sort((a, b) => a.localeCompare(b))).toEqual([...SENTINEL_CHECKS].sort((a, b) => a.localeCompare(b)));
     expect(fixtures).toContain("clean.json");
   });
 
@@ -37,8 +37,8 @@ describe("Sentinel fixtures (one per check, plus a clean commit)", () => {
       const fx = load(file);
       const result = await runSentinel(fx.input, ctx, recordedPorts(fx.recorded));
       expect(result.verdict).toBe(fx.expect.verdict);
-      const checks = [...new Set(result.findings.filter((f) => f.severity !== "info").map((f) => f.check))].sort();
-      expect(checks).toEqual([...fx.expect.checks].sort());
+      const checks = [...new Set(result.findings.filter((f) => f.severity !== "info").map((f) => f.check))].sort((a, b) => a.localeCompare(b));
+      expect(checks).toEqual([...fx.expect.checks].sort((a, b) => a.localeCompare(b)));
     });
   }
 });
