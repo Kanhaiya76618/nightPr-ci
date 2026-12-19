@@ -42,6 +42,14 @@ export const TEST_RUN_TIMEOUT_MS = 15 * 60_000;
 /** Reproducer: how many times tests run (SPEC §5). */
 export const TEST_RUNS = 3;
 
+/** Fixer: Tirion's own --timeout (seconds) and model request cap (SPEC §6). */
+export const TIRION_TIMEOUT_S = 900;
+export const TIRION_MAX_MODEL_REQUESTS = 40;
+/** Fixer: the supervisor's hard stop, a minute past Tirion's own timeout. */
+export const TIRION_SUPERVISOR_TIMEOUT_MS = (TIRION_TIMEOUT_S + 60) * 1_000;
+/** Tirion exit code for a lost provider connection: safe to rerun once. */
+export const TIRION_EXIT_CONNECTION_LOST = 75;
+
 /** plug-test: how long to wait for each phase. */
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */

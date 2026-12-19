@@ -88,7 +88,15 @@ export type TirionResult = z.infer<typeof TirionResultSchema>;
 export const ChangeSetSchema = z.strictObject({
   baseSha: z.string().min(7),
   headSha: z.string().min(7),
-  files: z.array(z.strictObject({ path: z.string(), added: z.number().int(), removed: z.number().int() })),
+  files: z.array(
+    z.strictObject({
+      path: z.string(),
+      added: z.number().int(),
+      removed: z.number().int(),
+      status: z.enum(["A", "M", "D"]).optional(),
+      addedLines: z.array(z.string()).optional(),
+    }),
+  ),
 });
 export type ChangeSet = z.infer<typeof ChangeSetSchema>;
 
