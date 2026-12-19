@@ -1,0 +1,31 @@
+{
+  "context": {
+    "maintainers": [{ "login": "Kanhaiya76618", "name": "Kanhaiya Mehta" }],
+    "knownAuthors": ["Kanhaiya76618"]
+  },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
+    "commits": [
+      { "sha": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0", "message": "Tidy owner form labels", "authorLogin": "Kanhaiya76618",
+        "authorName": "Kanhaiya Mehta", "verification": { "verified": true, "reason": "valid" } },
+      { "sha": "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2", "message": "Simplify owner validation", "authorLogin": "Kanhaiya76618",
+        "authorName": "Kanhaiya Mehta", "verification": { "verified": true, "reason": "valid" } },
+      { "sha": "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3", "message": "Update owner list page", "authorLogin": "Kanhaiya76618",
+        "authorName": "Kanhaiya Mehta", "verification": { "verified": true, "reason": "valid" } }
+    ],
+    "files": [
+      { "path": "src/main/java/org/springframework/samples/petclinic/owner/Owner.java", "status": "M", "added": ["  private String telephone;"] },
+      { "path": "src/main/resources/templates/owners/ownersList.html", "status": "M", "added": ["<th>Phone</th>"] }
+    ],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": {
+    "reachable": ["d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3"],
+    "leaks": [],
+    "osv": {},
+    "publishedAt": {}
+  }
+}

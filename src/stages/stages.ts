@@ -1,129 +1,24 @@
-import type { JsonObject, JsonValue } from "@future-agi/omega-core";
-import { DiagnosisSchema, type CaseKind, type StageName, type StageStatus } from "../schemas/case.js";
-import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
+import type { JsonObject } from "@future-agi/omega-core";
+import { DEFAULT_MAX_DIFF_LINES } from "../guard/rules.js";
 import { caseBranch, marker } from "../tools/github-port.js";
-import { STAGE_AGENT, type CaseContext } from "./context.js";
-import { runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
+import type { CaseContext } from "./context.js";
+import { runStageEpoch, type StageStep } from "./stage-epoch.js";
+import { narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
 
-/**
- * M1 stub stages. Their shape is final (journaled sub-steps, check-before-act, narration); what they do is
- * read from the recorded case in `replays/` instead of Docker, Tirion and GitHub, which arrive in M2 and M3.
- */
+export { change, investigate } from "./fix-stages.js";
+export { reproduce, screen, trigger } from "./early-stages.js";
+export type { StageArgs } from "./stage-util.js";
 
 /** Diff cap from SPEC §8. */
-export const MAX_DIFF_LINES = 200;
+export const MAX_DIFF_LINES = DEFAULT_MAX_DIFF_LINES;
 /** Branch every draft PR targets. */
 export const INTEGRATION_BRANCH = "night-integration";
 /** Label the Courier adds to its PRs. */
 export const CREW_LABEL = "nightcrawler";
 
-/** Case kinds that never get a code change (docs/architecture.md §5). */
-const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error", "pr_review", "security_alert", "unknown"]);
-
-export type StageArgs = Readonly<Record<string, JsonValue>>;
-
-function output(stage: StageName, status: StageStatus, why: string, epoch: StageEpoch | undefined, extra: JsonObject): JsonObject {
-  return { stage, status, why, steps: epoch?.steps ?? 0, replayedSteps: epoch?.replayed ?? 0, ...extra };
-}
-
-function narrate(ctx: CaseContext, stage: StageName, what: string, why: string, ref: string): void {
-  ctx.log.narrate({
-    caseId: ctx.payload.caseId,
-    agent: STAGE_AGENT[stage],
-    stage,
-    what,
-    why,
-    source: { type: "log", ref },
-  });
-}
-
-/** Template values arrive as their JSON type, or as "" when the referenced field was null. */
-function optString(value: JsonValue | undefined): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function optNumber(value: JsonValue | undefined): number | undefined {
-  const n = typeof value === "string" && value.length > 0 ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) ? n : undefined;
-}
-
-function quarantined(args: StageArgs): boolean {
-  return args["verdict"] === "quarantine";
-}
-
-export async function trigger(ctx: CaseContext): Promise<JsonObject> {
-  const { workspaceId, repo, kind, caseId } = ctx.payload;
-  const steps: StageStep[] = [
-    {
-      id: "fingerprint",
-      kind: "compute",
-      run: () => {
-        const id = fingerprint(workspaceId, repo, kind, signatureFor(kind, ctx.fixture.case.signature));
-        if (id !== caseId) {
-          throw new Error(`case id ${caseId} does not match its fingerprint ${id}`);
-        }
-        return { caseId: id };
-      },
-    },
-    { id: "budget-check", kind: "compute", run: () => ({ withinBudget: true }) },
-  ];
-  const epoch = await runStageEpoch(ctx, "trigger", steps);
-  narrate(ctx, "trigger", `Opened case ${caseId}: ${ctx.payload.title}`, "its fingerprint names it, so it runs once", "fingerprint");
-  return output("trigger", "done", "fingerprint computed, budget checked", epoch, {});
-}
-
-export async function screen(ctx: CaseContext): Promise<JsonObject> {
-  const recorded = ctx.fixture.case.screen;
-  const epoch = await runStageEpoch(ctx, "screen", [
-    { id: "sentinel-checks", kind: "activity", run: () => ({ verdict: recorded.verdict, findings: recorded.findings.length }) },
-  ]);
-  const why = recorded.verdict === "quarantine" ? "a check quarantined it: nothing from it runs" : "no check fired";
-  narrate(ctx, "screen", `Screen verdict: ${recorded.verdict}`, why, "sentinel-checks");
-  return output("screen", "done", why, epoch, { verdict: recorded.verdict });
-}
-
-export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
-  if (quarantined(args)) {
-    return output("reproduce", "skipped", "quarantined: nothing runs", undefined, { excerpt: "" });
-  }
-  const runs = ctx.fixture.case.reproduce.runs;
-  const steps: StageStep[] = runs.map((run, i) => ({ id: `test-run-${i + 1}`, kind: "activity", run: () => ({ ...run }) }));
-  const epoch = await runStageEpoch(ctx, "reproduce", steps);
-  const failing = runs.filter((r) => r.exitCode !== 0).length;
-  const why = `${failing} of ${runs.length} runs failed`;
-  narrate(ctx, "reproduce", `Reproduced: ${why}`, "a failure is real only if it shows up in the sandbox", "test-run-1");
-  return output("reproduce", "done", why, epoch, { excerpt: ctx.fixture.case.reproduce.excerpt, failingRuns: failing });
-}
-
-export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
-  const none = { headSha: "", diffLines: 0 };
-  if (quarantined(args) || REPORT_ONLY.has(ctx.payload.kind)) {
-    return output("change", "skipped", "not needed for this case", undefined, none);
-  }
-  const diagnosis = DiagnosisSchema.parse(JSON.parse(optString(args["diagnosis"]) ?? "{}"));
-  const fx = ctx.fixture;
-  const epoch = await runStageEpoch(ctx, "change", [
-    {
-      id: "tirion-run",
-      kind: "activity",
-      run: () => {
-        if (fx.tirion.exit_classification !== "success") {
-          throw new Error(`Tirion ended with ${fx.tirion.exit_classification}`);
-        }
-        return { sessionId: fx.tirion.session_id, exit: fx.tirion.exit_classification };
-      },
-    },
-    { id: "read-changeset", kind: "activity", run: () => ({ ...fx.changeSet, files: fx.changeSet.files.map((f) => ({ ...f })) }) },
-  ]);
-  const diffLines = fx.changeSet.files.reduce((n, f) => n + f.added + f.removed, 0);
-  const why = `Tirion changed ${fx.changeSet.files.length} file(s), ${diffLines} lines, for: ${diagnosis.why}`;
-  narrate(ctx, "change", `Fix written on ${caseBranch(ctx.payload.caseId)}`, why, "tirion-result.json");
-  return output("change", "done", why, epoch, { headSha: fx.changeSet.headSha, diffLines });
-}
-
 export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const headSha = optString(args["headSha"]);
-  if (quarantined(args) || headSha === undefined) {
+  if (verdictOf(args) === "quarantine" || headSha === undefined) {
     return output("verify", "skipped", "no change to verify", undefined, { prNumber: 0 });
   }
   const diffLines = optNumber(args["diffLines"]) ?? 0;
@@ -142,8 +37,8 @@ export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObj
       id: "guard-recheck",
       kind: "compute",
       run: () => {
-        if (diffLines > MAX_DIFF_LINES) {
-          throw new Error(`diff has ${diffLines} lines; the cap is ${MAX_DIFF_LINES}`);
+        if (diffLines > ctx.policy.maxDiffLines) {
+          throw new Error(`diff has ${diffLines} lines; the cap is ${ctx.policy.maxDiffLines}`);
         }
         return { diffLines };
       },
@@ -189,38 +84,51 @@ function publishSteps(ctx: CaseContext, headSha: string): StageStep[] {
   ];
 }
 
+/** Comment and label the PR (check-before-act each), or explain why there is none, then the report entry. */
 export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const prNumber = optNumber(args["prNumber"]) ?? 0;
-  const gh = ctx.github;
-  const note = marker(ctx.payload.caseId, "report");
-  const steps: StageStep[] = prNumber > 0
-    ? [
-        {
-          id: "comment",
-          kind: "activity",
-          run: async (): Promise<JsonObject> => {
-            if (await gh.hasComment(prNumber, note)) {
-              return { idempotentSkip: true };
-            }
-            await gh.comment(prNumber, `${note}\nNightCrawler: tests x3 passed on this fix (replay run).`);
-            return { commented: prNumber };
-          },
-        },
-        {
-          id: "add-label",
-          kind: "activity",
-          run: async (): Promise<JsonObject> => {
-            if (await gh.hasLabel(prNumber, CREW_LABEL)) {
-              return { idempotentSkip: true };
-            }
-            await gh.addLabel(prNumber, CREW_LABEL);
-            return { labelled: prNumber };
-          },
-        },
-      ]
-    : [];
+  const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber) : [];
   const epoch = await runStageEpoch(ctx, "deliver", [...steps, { id: "report-entry", kind: "compute", run: () => ({ prNumber }) }]);
-  const why = prNumber > 0 ? `PR #${prNumber} commented and labelled` : "report-only case";
+  const why = deliverWhy(args, prNumber);
   narrate(ctx, "deliver", "Case written to the morning report", why, "report-entry");
   return output("deliver", "done", why, epoch, { prNumber });
+}
+
+function deliverWhy(args: StageArgs, prNumber: number): string {
+  if (verdictOf(args) === "quarantine") {
+    return "quarantined by Screen: nothing from it ran (Security section, Needs you)";
+  }
+  if (args["outcome"] === "passed") {
+    return "could not reproduce: all test runs passed";
+  }
+  return prNumber > 0 ? `PR #${prNumber} commented and labelled` : "report-only case";
+}
+
+function prSteps(ctx: CaseContext, prNumber: number): StageStep[] {
+  const gh = ctx.github;
+  const note = marker(ctx.payload.caseId, "report");
+  return [
+    {
+      id: "comment",
+      kind: "activity",
+      run: async (): Promise<JsonObject> => {
+        if (await gh.hasComment(prNumber, note)) {
+          return { idempotentSkip: true };
+        }
+        await gh.comment(prNumber, `${note}\nNightCrawler: tests x3 passed on this fix (replay run).`);
+        return { commented: prNumber };
+      },
+    },
+    {
+      id: "add-label",
+      kind: "activity",
+      run: async (): Promise<JsonObject> => {
+        if (await gh.hasLabel(prNumber, CREW_LABEL)) {
+          return { idempotentSkip: true };
+        }
+        await gh.addLabel(prNumber, CREW_LABEL);
+        return { labelled: prNumber };
+      },
+    },
+  ];
 }

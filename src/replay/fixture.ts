@@ -14,16 +14,19 @@ import {
   type TirionResult,
 } from "../schemas/case.js";
 import { IdSchema } from "../schemas/config.js";
+import { RecordedScreenSchema, type RecordedScreen } from "../sentinel/recorded.js";
 import { caseId, signatureFor } from "../store/fingerprint.js";
 
 /**
- * A recorded case for keyless runs: `replays/<ws>/<repo>/` holds the case (`case.json`), the Detective's
- * recorded model answer (`detective.json`), Tirion's recorded `result-json` (`tirion-result.json`) and the
- * ChangeSet read from the worktree (`changeset.json`). No API key and no Docker are needed to replay it.
+ * A recorded case for keyless runs: `replays/<ws>/<repo>/` holds the case (`case.json`), the Screen input with
+ * recorded GitHub, gitleaks and OSV answers (`screen.json`), the Detective's recorded model answer
+ * (`detective.json`), Tirion's recorded `result-json` (`tirion-result.json`) and the ChangeSet read from the
+ * worktree (`changeset.json`). No API key and no Docker are needed to replay it.
  */
 export interface ReplayFixture {
   readonly dir: string;
   readonly case: ReplayCase;
+  readonly screen: RecordedScreen;
   readonly detective: Diagnosis;
   readonly tirion: TirionResult;
   readonly changeSet: ChangeSet;
@@ -41,6 +44,7 @@ export function loadFixture(dir: string): ReplayFixture {
   return {
     dir,
     case: ReplayCaseSchema.parse(readJson(dir, "case.json")),
+    screen: RecordedScreenSchema.parse(readJson(dir, "screen.json")),
     detective: DiagnosisSchema.parse(readJson(dir, "detective.json")),
     tirion: TirionResultSchema.parse(readJson(dir, "tirion-result.json")),
     changeSet: ChangeSetSchema.parse(readJson(dir, "changeset.json")),

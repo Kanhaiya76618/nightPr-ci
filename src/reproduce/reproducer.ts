@@ -1,14 +1,8 @@
 import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-agi/omega-core";
-import { z } from "zod";
 import { TEST_RUN_TIMEOUT_MS } from "../constants.js";
+import type { TestRun } from "../schemas/case.js";
 
-export const TestRunSchema = z.strictObject({
-  exitCode: z.number().int(),
-  failingTests: z.array(z.string()),
-  durationMs: z.number().int().min(0),
-  timedOut: z.boolean().default(false),
-});
-export type TestRun = z.infer<typeof TestRunSchema>;
+export type { TestRun } from "../schemas/case.js";
 
 export interface SandboxSpec {
   readonly image: string;

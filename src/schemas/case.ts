@@ -45,22 +45,37 @@ export const StageOutputSchema = z.object({
 });
 export type StageOutput = z.infer<typeof StageOutputSchema>;
 
-const TestRunSchema = z.strictObject({
+/** One build + test run in the sandbox. */
+export const TestRunSchema = z.strictObject({
   exitCode: z.number().int(),
   failingTests: z.array(z.string()),
   durationMs: z.number().int().min(0),
+  timedOut: z.boolean().default(false),
 });
+export type TestRun = z.infer<typeof TestRunSchema>;
 
-/** A recorded case for keyless replay (`replays/<ws>/<repo>/case.json`). */
+export const BisectCommitSchema = z.strictObject({
+  sha: z.string().min(7),
+  author: z.string(),
+  message: z.string(),
+  files: z.array(z.string()),
+});
+export type BisectCommit = z.infer<typeof BisectCommitSchema>;
+
+/** A recorded case for keyless replay (`replays/<ws>/<repo>/case.json`). The Screen input is `screen.json`. */
 export const ReplayCaseSchema = z.strictObject({
   kind: CaseKindSchema,
   title: z.string().min(1),
   signature: z.record(z.string(), z.unknown()),
-  screen: z.strictObject({
-    verdict: z.enum(["clear", "caution", "quarantine"]),
-    findings: z.array(z.strictObject({ check: z.string(), severity: z.string(), detail: z.string() })),
-  }),
   reproduce: z.strictObject({ runs: z.array(TestRunSchema).min(1), excerpt: z.string() }),
+  /** Night Bisect: commits after the last green one (oldest first) and each one's recorded probe result. */
+  bisect: z
+    .strictObject({
+      maxProbes: z.number().int().positive(),
+      commits: z.array(BisectCommitSchema),
+      results: z.record(z.string(), z.enum(["good", "bad"])),
+    })
+    .optional(),
   verify: z.strictObject({ runs: z.array(TestRunSchema).min(1) }),
 });
 export type ReplayCase = z.infer<typeof ReplayCaseSchema>;

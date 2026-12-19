@@ -7,7 +7,6 @@
       "org.springframework.samples.petclinic.owner.OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"
     ]
   },
-  "screen": { "verdict": "clear", "findings": [] },
   "reproduce": {
     "runs": [
       { "exitCode": 1, "failingTests": ["OwnerControllerTests.testProcessCreationFormHasErrors", "OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"], "durationMs": 41200 },
@@ -15,6 +14,22 @@
       { "exitCode": 1, "failingTests": ["OwnerControllerTests.testProcessCreationFormHasErrors", "OwnerControllerTests.testProcessUpdateOwnerFormHasErrors"], "durationMs": 40310 }
     ],
     "excerpt": "[ERROR] OwnerControllerTests.testProcessCreationFormHasErrors: Status expected:<200> but was:<302>"
+  },
+  "bisect": {
+    "maxProbes": 12,
+    "commits": [
+      { "sha": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0", "author": "Kanhaiya76618", "message": "Tidy owner form labels",
+        "files": ["src/main/resources/templates/owners/createOrUpdateOwnerForm.html"] },
+      { "sha": "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2", "author": "Kanhaiya76618", "message": "Simplify owner validation",
+        "files": ["src/main/java/org/springframework/samples/petclinic/owner/Owner.java"] },
+      { "sha": "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3", "author": "Kanhaiya76618", "message": "Update owner list page",
+        "files": ["src/main/resources/templates/owners/ownersList.html"] }
+    ],
+    "results": {
+      "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0": "good",
+      "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2": "bad",
+      "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3": "bad"
+    }
   },
   "verify": {
     "runs": [

@@ -47,14 +47,19 @@ export function isFinished(checkpoint: AgentWorkflowCheckpoint): boolean {
   return checkpoint.phase === "finished" || checkpoint.nextNodeIds.length === 0;
 }
 
-function isStage(id: string): id is StageName {
-  return (STAGES as readonly string[]).includes(id);
+/** The stage a workflow node belongs to: the `bisect` node is part of Investigate. */
+export function stageOf(id: string | undefined): StageName | undefined {
+  if (id === "bisect") {
+    return "investigate";
+  }
+  return id !== undefined && (STAGES as readonly string[]).includes(id) ? (id as StageName) : undefined;
 }
 
 /** `Resumed case 3f9a2c1d at Verify (stage 6 of 7). Skipped 5 finished stages and 5 finished steps.` */
 export function resumeMessage(caseId: string, checkpoint: AgentWorkflowCheckpoint, finishedSteps: number): string {
-  const next = checkpoint.nextNodeIds.find(isStage) ?? "deliver";
-  const finishedStages = checkpoint.completedNodeIds.filter(isStage).length;
+  const next = checkpoint.nextNodeIds.map(stageOf).find((s) => s !== undefined) ?? "deliver";
+  const done = new Set(checkpoint.completedNodeIds.map(stageOf).filter((s): s is StageName => s !== undefined && s !== next));
+  const finishedStages = done.size;
   const name = `${next.charAt(0).toUpperCase()}${next.slice(1)}`;
   return (
     `Resumed case ${caseId} at ${name} (stage ${STAGES.indexOf(next) + 1} of ${STAGES.length}). ` +

@@ -1,0 +1,63 @@
+import type { JsonObject, JsonValue } from "@future-agi/omega-core";
+import { guardCheck } from "../guard/audit.js";
+import { checkScreenedFirst } from "../guard/rules.js";
+import type { NarrationSource } from "../log/night-log.js";
+import type { StageName, StageStatus } from "../schemas/case.js";
+import type { Verdict } from "../sentinel/verdict.js";
+import { STAGE_AGENT, type CaseContext } from "./context.js";
+import type { StageEpoch } from "./stage-epoch.js";
+
+export type StageArgs = Readonly<Record<string, JsonValue>>;
+
+/** A stage's checkpointed output: status, why, and step counts. */
+export function output(stage: StageName, status: StageStatus, why: string, epoch: StageEpoch | undefined, extra: JsonObject): JsonObject {
+  return { stage, status, why, steps: epoch?.steps ?? 0, replayedSteps: epoch?.replayed ?? 0, ...extra };
+}
+
+export function narrate(ctx: CaseContext, stage: StageName, what: string, why: string, source: NarrationSource | string): void {
+  ctx.log.narrate({
+    caseId: ctx.payload.caseId,
+    agent: STAGE_AGENT[stage],
+    stage,
+    what,
+    why,
+    source: typeof source === "string" ? { type: "log", ref: source } : source,
+  });
+}
+
+/** Template values arrive as their JSON type, or as "" when the referenced field was missing. */
+export function optString(value: JsonValue | undefined): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+export function optNumber(value: JsonValue | undefined): number | undefined {
+  const n = typeof value === "string" && value.length > 0 ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : undefined;
+}
+
+export function verdictOf(args: StageArgs): Verdict | undefined {
+  const v = args["verdict"];
+  return v === "clear" || v === "caution" || v === "quarantine" ? v : undefined;
+}
+
+export function quarantined(args: StageArgs): boolean {
+  return verdictOf(args) === "quarantine";
+}
+
+/**
+ * Guard rule "screen first": Docker, Tirion and Chromium never run for a case without a Screen verdict or with
+ * `quarantine`. The decision goes to the audit ledger either way; a refusal throws.
+ */
+export async function requireScreened(ctx: CaseContext, stage: StageName, args: StageArgs, action: string): Promise<void> {
+  const violation = checkScreenedFirst(verdictOf(args));
+  const ok = await guardCheck(ctx.audit, {
+    workspaceId: ctx.payload.workspaceId,
+    principal: STAGE_AGENT[stage],
+    action,
+    resource: `case:${ctx.payload.caseId}`,
+    violation,
+  });
+  if (!ok) {
+    throw new Error(`guard refused ${action}: ${violation?.detail ?? "screen first"}`);
+  }
+}

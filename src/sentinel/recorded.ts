@@ -11,7 +11,17 @@ export const RecordedAnswersSchema = z.strictObject({
 });
 export type RecordedAnswers = z.infer<typeof RecordedAnswersSchema>;
 
-export const RecordedScreenSchema = z.object({ input: ScreenInputSchema, recorded: RecordedAnswersSchema });
+export const RecordedScreenSchema = z.object({
+  input: ScreenInputSchema,
+  recorded: RecordedAnswersSchema,
+  /** Known maintainers and authors for the identity check (replay mode). */
+  context: z
+    .strictObject({
+      maintainers: z.array(z.strictObject({ login: z.string(), name: z.string().optional() })),
+      knownAuthors: z.array(z.string()),
+    })
+    .optional(),
+});
 export type RecordedScreen = z.infer<typeof RecordedScreenSchema>;
 
 export function recordedPorts(recorded: RecordedAnswers): SentinelPorts {

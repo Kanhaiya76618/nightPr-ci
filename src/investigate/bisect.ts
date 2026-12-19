@@ -1,14 +1,9 @@
 import { z } from "zod";
+import type { BisectCommit } from "../schemas/case.js";
 import type { CaseContext } from "../stages/context.js";
 import { runStageEpoch } from "../stages/stage-epoch.js";
 
-export const BisectCommitSchema = z.strictObject({
-  sha: z.string().min(7),
-  author: z.string(),
-  message: z.string(),
-  files: z.array(z.string()),
-});
-export type BisectCommit = z.infer<typeof BisectCommitSchema>;
+export type { BisectCommit } from "../schemas/case.js";
 
 export type ProbeResult = "good" | "bad";
 
