@@ -50,6 +50,13 @@ export const TIRION_SUPERVISOR_TIMEOUT_MS = (TIRION_TIMEOUT_S + 60) * 1_000;
 /** Tirion exit code for a lost provider connection: safe to rerun once. */
 export const TIRION_EXIT_CONNECTION_LOST = 75;
 
+/** Historian: lessons expire after this many days; this many are recalled into Tirion's prompt. */
+export const LESSON_TTL_DAYS = 90;
+export const RECALLED_LESSONS = 5;
+/** Historian: merged PRs read on the first night, and the GitHub read timeout. */
+export const LEARN_MERGED_PRS = 50;
+export const GITHUB_TIMEOUT_MS = 15_000;
+
 /** plug-test: how long to wait for each phase. */
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */

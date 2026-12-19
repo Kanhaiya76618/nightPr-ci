@@ -61,6 +61,14 @@ export class Paths {
   caseDir(workspaceId: string, caseId: string): string {
     return path.join(this.state, "cases", ws(workspaceId), CaseIdSchema.parse(caseId));
   }
+  /** Omega FileMemoryStore with the Historian's lessons for one repo. */
+  memory(workspaceId: string, repo: string): string {
+    return path.join(this.state, "memory", ws(workspaceId), `${IdSchema.parse(repo)}.json`);
+  }
+  /** ETag cache for read-only GitHub calls. */
+  etagCache(workspaceId: string): string {
+    return path.join(this.state, "etags", `${ws(workspaceId)}.json`);
+  }
   mirror(workspaceId: string, repo: string): string {
     return path.join(this.root, "cache", ws(workspaceId), "mirrors", `${IdSchema.parse(repo)}.git`);
   }
