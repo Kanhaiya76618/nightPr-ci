@@ -77,23 +77,33 @@ export async function runStageEpoch(
     takeOverStepIds: plan.startedStepIds,
     steps: steps.map((s) => toDefinition(ctx, stage, s)),
   });
-  const results: Record<string, JsonValue> = {};
-  for (const r of receipt.steps) {
-    if (r.result !== undefined) {
-      results[r.stepId] = r.result;
-    }
-    if (r.replayed) {
-      ctx.log.write({
-        caseId, agent, stage, step: r.stepId, event: "step.replayed", idempotentSkip: true, resumed: ctx.resumed,
-        detail: "finished before; replayed from the journal, not run again",
-      });
-    }
-  }
+  const results = collectResults(ctx, stage, receipt.steps);
   if (receipt.status !== "succeeded") {
     const failed = receipt.steps.find((s) => s.status === "failed");
     throw new Error(`stage ${stage} step ${failed?.stepId ?? "?"} failed: ${failed?.error ?? receipt.summary}`);
   }
   return { results, steps: receipt.counts.total, replayed: receipt.counts.replayed };
+}
+
+/** Each step's result by id; replayed steps get a `step.replayed` log line. */
+function collectResults(
+  ctx: CaseContext,
+  stage: StageName,
+  steps: readonly { stepId: string; result?: JsonValue; replayed: boolean }[],
+): Record<string, JsonValue> {
+  const results: Record<string, JsonValue> = {};
+  for (const r of steps) {
+    if (r.result !== undefined) {
+      results[r.stepId] = r.result;
+    }
+    if (r.replayed) {
+      ctx.log.write({
+        caseId: ctx.payload.caseId, agent: STAGE_AGENT[stage], stage, step: r.stepId, event: "step.replayed",
+        idempotentSkip: true, resumed: ctx.resumed, detail: "finished before; replayed from the journal, not run again",
+      });
+    }
+  }
+  return results;
 }
 
 function toDefinition(ctx: CaseContext, stage: StageName, step: StageStep): OmegaDurableTaskStepDefinition {
