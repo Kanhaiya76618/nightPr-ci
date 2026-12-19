@@ -41,24 +41,31 @@ export async function runPlugTest(options: PlugTestOptions): Promise<PlugTestRep
   mkdirSync(paths.state, { recursive: true });
   writeRunNow(paths, options.workspaceId, options.repo);
 
-  say(`1/4 starting the crew in ${options.root}`);
-  const first = startCrew(options, "start-1.log");
-  const killLine = await waitForLine(paths, options.workspaceId, (l) => l.event === "github.effect" && l.stage === options.killAt.stage && l.step === options.killAt.step);
-  const caseId = killLine.caseId ?? "";
-  say(`2/4 case ${caseId} is inside ${options.killAt.stage}/${options.killAt.step}: GitHub said yes, the journal says started. SIGKILL.`);
-  killGroup(first, "SIGKILL");
-  await exited(first);
+  const crews: ChildProcess[] = [];
+  try {
+    say(`1/4 starting the crew in ${options.root}`);
+    const first = startCrew(options, "start-1.log");
+    crews.push(first);
+    const killLine = await waitForLine(paths, options.workspaceId, (l) => l.event === "github.effect" && l.stage === options.killAt.stage && l.step === options.killAt.step);
+    const caseId = killLine.caseId ?? "";
+    say(`2/4 case ${caseId} is inside ${options.killAt.stage}/${options.killAt.step}: GitHub said yes, the journal says started. SIGKILL.`);
+    killGroup(first, "SIGKILL");
+    await exited(first);
 
-  say("3/4 restarting (the dead worker's lease frees within 15 s)");
-  const second = startCrew(options, "start-2.log");
-  const resumed = await waitForLine(paths, options.workspaceId, (l) => l.event === "case.resumed" && l.caseId === caseId);
-  await waitForLine(paths, options.workspaceId, (l) => l.event === "case.completed" && l.caseId === caseId);
-  writeFileSync(paths.stopFile, "plug-test\n");
-  await Promise.race([exited(second), sleep(PLUG_TEST_PHASE_TIMEOUT_MS)]);
-  killGroup(second, "SIGKILL");
+    say("3/4 restarting (the dead worker's lease frees within 15 s)");
+    const second = startCrew(options, "start-2.log");
+    crews.push(second);
+    const resumed = await waitForLine(paths, options.workspaceId, (l) => l.event === "case.resumed" && l.caseId === caseId);
+    await waitForLine(paths, options.workspaceId, (l) => l.event === "case.completed" && l.caseId === caseId);
+    writeFileSync(paths.stopFile, "plug-test\n");
+    await Promise.race([exited(second), sleep(PLUG_TEST_PHASE_TIMEOUT_MS)]);
 
-  say("4/4 counting side effects and journal entries");
-  return count(paths, options, caseId, resumed.detail);
+    say("4/4 counting side effects and journal entries");
+    return await count(paths, options, caseId, resumed.detail);
+  } finally {
+    // Never leave a crew running behind us, also when a phase times out.
+    crews.forEach((crew) => killGroup(crew, "SIGKILL"));
+  }
 }
 
 async function count(paths: Paths, options: PlugTestOptions, caseId: string, resumeLine: string): Promise<PlugTestReport> {
