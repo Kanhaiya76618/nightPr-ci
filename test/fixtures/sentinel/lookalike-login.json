@@ -1,0 +1,19 @@
+{
+  "expect": { "verdict": "quarantine", "checks": ["identity", "tripwire"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "3333333333333333333333333333333333333333",
+    "commits": [{
+      "sha": "3333333333333333333333333333333333333333",
+      "message": "Update maven wrapper",
+      "authorLogin": "Kanhaiya76619",
+      "authorName": "Kanhaiya M",
+      "verification": { "verified": false, "reason": "unsigned" }
+    }],
+    "files": [{ "path": "mvnw", "status": "M", "added": ["MAVEN_OPTS=\"$MAVEN_OPTS -Xmx1g\""] }],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": { "reachable": ["3333333333333333333333333333333333333333"], "leaks": [], "osv": {}, "publishedAt": {} }
+}

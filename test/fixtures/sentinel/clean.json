@@ -1,0 +1,21 @@
+{
+  "expect": { "verdict": "clear", "checks": [] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "1111111111111111111111111111111111111111",
+    "commits": [{
+      "sha": "1111111111111111111111111111111111111111",
+      "message": "Validate owner telephone",
+      "authorLogin": "Kanhaiya76618",
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": true, "reason": "valid" }
+    }],
+    "files": [{ "path": "src/main/java/org/springframework/samples/petclinic/owner/Owner.java", "status": "M",
+      "added": ["@NotBlank", "@Pattern(regexp = \"\\\\d{10}\")"] }],
+    "dependencies": { "before": [{ "ecosystem": "Maven", "name": "org.webjars:bootstrap", "version": "5.3.3" }],
+      "after": [{ "ecosystem": "Maven", "name": "org.webjars:bootstrap", "version": "5.3.3" }] },
+    "texts": [{ "source": "pr_title", "ref": "pr:12", "text": "Validate the owner telephone number" }]
+  },
+  "recorded": { "reachable": ["1111111111111111111111111111111111111111"], "leaks": [], "osv": {}, "publishedAt": {} }
+}

@@ -1,0 +1,27 @@
+{
+  "expect": { "verdict": "quarantine", "checks": ["dependency"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "9999999999999999999999999999999999999999",
+    "commits": [{
+      "sha": "9999999999999999999999999999999999999999",
+      "message": "Add OAuth client",
+      "authorLogin": "Kanhaiya76618",
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": true, "reason": "valid" }
+    }],
+    "files": [{ "path": "pom.xml", "status": "M", "added": ["<groupId>io.github.leetcrunch</groupId>", "<artifactId>scribejava-core</artifactId>"] }],
+    "dependencies": {
+      "before": [{ "ecosystem": "Maven", "name": "com.github.scribejava:scribejava-core", "version": "8.3.3" }],
+      "after": [{ "ecosystem": "Maven", "name": "io.github.leetcrunch:scribejava-core", "version": "8.3.3" }]
+    },
+    "texts": []
+  },
+  "recorded": {
+    "reachable": ["9999999999999999999999999999999999999999"],
+    "leaks": [],
+    "osv": { "Maven:io.github.leetcrunch:scribejava-core@8.3.3": ["MAL-2025-2552"] },
+    "publishedAt": { "Maven:io.github.leetcrunch:scribejava-core@8.3.3": "2025-06-01T00:00:00.000Z" }
+  }
+}

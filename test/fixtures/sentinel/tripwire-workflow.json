@@ -1,0 +1,20 @@
+{
+  "expect": { "verdict": "caution", "checks": ["tripwire"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "5555555555555555555555555555555555555555",
+    "commits": [{
+      "sha": "5555555555555555555555555555555555555555",
+      "message": "Add preview workflow",
+      "authorLogin": "Kanhaiya76618",
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": true, "reason": "valid" }
+    }],
+    "files": [{ "path": ".github/workflows/preview.yml", "status": "A",
+      "added": ["on: pull_request_target", "jobs:", "  preview:", "    steps:", "      - run: echo ${{ secrets.DEPLOY_TOKEN }}"] }],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": { "reachable": ["5555555555555555555555555555555555555555"], "leaks": [], "osv": {}, "publishedAt": {} }
+}

@@ -30,6 +30,13 @@ export const DEFAULT_API_PORT = 8787;
 /** Journal epoch for a stage's activities. Retries with feedback (M3) use a new epoch. */
 export const STAGE_EPOCH_ID = "attempt-1";
 
+/** Sentinel: timeouts on every outside call (OSV, gitleaks, git in the mirror). */
+export const OSV_TIMEOUT_MS = 15_000;
+export const GITLEAKS_TIMEOUT_MS = 120_000;
+export const GIT_TIMEOUT_MS = 30_000;
+/** Sentinel: hold dependency versions newer than this (OpenSSF: most malicious packages are found within ~3 days). */
+export const DEPENDENCY_COOLDOWN_HOURS = 72;
+
 /** plug-test: how long to wait for each phase. */
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */

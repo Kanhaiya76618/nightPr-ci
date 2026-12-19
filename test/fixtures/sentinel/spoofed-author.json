@@ -1,0 +1,19 @@
+{
+  "expect": { "verdict": "caution", "checks": ["identity"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "2222222222222222222222222222222222222222",
+    "commits": [{
+      "sha": "2222222222222222222222222222222222222222",
+      "message": "Tidy owner controller",
+      "authorLogin": null,
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": false, "reason": "unsigned" }
+    }],
+    "files": [{ "path": "src/main/java/org/springframework/samples/petclinic/owner/OwnerController.java", "status": "M", "added": ["// tidy"] }],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": { "reachable": ["2222222222222222222222222222222222222222"], "leaks": [], "osv": {}, "publishedAt": {} }
+}

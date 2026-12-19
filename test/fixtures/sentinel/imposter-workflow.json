@@ -1,0 +1,20 @@
+{
+  "expect": { "verdict": "quarantine", "checks": ["imposter_commit", "tripwire"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "4444444444444444444444444444444444444444",
+    "commits": [{
+      "sha": "4444444444444444444444444444444444444444",
+      "message": "Pin checkout action",
+      "authorLogin": "Kanhaiya76618",
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": true, "reason": "valid" }
+    }],
+    "files": [{ "path": ".github/workflows/build.yml", "status": "M",
+      "added": ["      - uses: actions/checkout@deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"] }],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": { "reachable": ["4444444444444444444444444444444444444444"], "leaks": [], "osv": {}, "publishedAt": {} }
+}

