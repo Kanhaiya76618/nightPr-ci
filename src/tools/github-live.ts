@@ -81,6 +81,15 @@ export class LiveGithub implements GithubPort {
     return { status: answer.status, defaultBranch: String(body["default_branch"] ?? ""), admin: permissions["admin"] === true, scopes };
   }
 
+  /**
+   * Does the token itself hold the repo's "Administration" permission? `actions/permissions` answers only with
+   * it. For a fine-grained token this is the token's own access; the repo's `permissions.admin` shows the
+   * owner's role instead.
+   */
+  async tokenHasAdministration(): Promise<boolean> {
+    return (await this.send("GET", `${this.repoPath}/actions/permissions`)).status === 200;
+  }
+
   /** A read-only, ETag-cached GET for the case sources; undefined when GitHub has nothing there (404). */
   async getJson(apiPath: string): Promise<unknown> {
     return this.get(apiPath, true);

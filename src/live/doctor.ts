@@ -38,6 +38,7 @@ const TOOLS: readonly { check: string; command: string; args: readonly string[];
 
 /** Scopes a classic token must not carry: the crew never edits workflows or administers the repo. */
 const FORBIDDEN_SCOPES = ["workflow", "admin:", "delete_repo"];
+const FINE_GRAINED_PREFIX = "github_pat_";
 
 const ok = (check: string, detail: string): DoctorRow => ({ check, status: "ok", detail });
 const fail = (check: string, detail: string): DoctorRow => ({ check, status: "fail", detail });
@@ -92,7 +93,12 @@ async function githubRow(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Pro
     if (access.status !== 200) {
       return fail(check, `${token.name} cannot read ${repo.github} (HTTP ${access.status})`);
     }
-    if (access.admin) {
+    if (token.value.startsWith(FINE_GRAINED_PREFIX)) {
+      // The repo's permissions.admin is the owner's role; judge the token by its own access.
+      if (await gh.tokenHasAdministration()) {
+        return fail(check, `${token.name} has the Administration permission on ${repo.github}; remove it from the token`);
+      }
+    } else if (access.admin) {
       return fail(check, `${token.name} has admin on ${repo.github}; use a token without admin`);
     }
     const bad = access.scopes.filter((s) => FORBIDDEN_SCOPES.some((f) => s === f || s.startsWith(f)));

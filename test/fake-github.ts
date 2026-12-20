@@ -42,6 +42,8 @@ export class FakeGithub {
   failures: FakeFailure[] = [];
   defaultBranch = "main";
   admin = false;
+  /** A fine-grained token's own "Administration" permission (what `actions/permissions` needs). */
+  tokenAdministration = false;
   scopes: string | undefined = undefined;
 
   constructor(readonly repo = "o/r") {}
@@ -93,6 +95,11 @@ export class FakeGithub {
     if (rest === "" && method === "GET") {
       const h: Record<string, string> = this.scopes === undefined ? {} : { "x-oauth-scopes": this.scopes };
       return Response.json({ full_name: this.repo, default_branch: this.defaultBranch, permissions: { admin: this.admin, push: true, pull: true } }, { headers: h });
+    }
+    if (rest === "/actions/permissions" && method === "GET") {
+      return this.tokenAdministration
+        ? Response.json({ enabled: true })
+        : Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
     }
     if (rest.startsWith("/git/ref/heads/") && method === "GET") {
       const sha = this.refs.get(rest.slice("/git/ref/heads/".length));

@@ -50,13 +50,24 @@ describe("nightcrawler doctor", () => {
     expect(doctorTable(rows)).not.toContain("sonar-token-value");
   });
 
-  it("refuses a token with admin rights or the workflow scope", async () => {
+  it("judges a fine-grained token by its own Administration access, not the owner's role", async () => {
+    const ownerRole = new FakeGithub();
+    ownerRole.admin = true;
+    expect((await runDoctor(deps({ fake: ownerRole }))).find((r) => r.check === "github team-a/pet")).toMatchObject({ status: "ok" });
+    const tokenAdmin = new FakeGithub();
+    tokenAdmin.tokenAdministration = true;
+    expect((await runDoctor(deps({ fake: tokenAdmin }))).find((r) => r.check === "github team-a/pet"))
+      .toMatchObject({ status: "fail", detail: expect.stringContaining("Administration") });
+  });
+
+  it("refuses a classic token with admin rights or the workflow scope", async () => {
+    const classic = { ...env, NC_A_GITHUB_TOKEN: "ghp_classicclassicclassicclassic00" };
     const admin = new FakeGithub();
     admin.admin = true;
-    expect((await runDoctor(deps({ fake: admin }))).find((r) => r.check === "github team-a/pet")).toMatchObject({ status: "fail", detail: expect.stringContaining("admin") });
+    expect((await runDoctor(deps({ fake: admin, env: classic }))).find((r) => r.check === "github team-a/pet")).toMatchObject({ status: "fail", detail: expect.stringContaining("admin") });
     const workflow = new FakeGithub();
     workflow.scopes = "repo, workflow";
-    expect((await runDoctor(deps({ fake: workflow }))).find((r) => r.check === "github team-a/pet")).toMatchObject({ status: "fail", detail: expect.stringContaining("workflow") });
+    expect((await runDoctor(deps({ fake: workflow, env: classic }))).find((r) => r.check === "github team-a/pet")).toMatchObject({ status: "fail", detail: expect.stringContaining("workflow") });
   });
 
   it("fails a token that can't read the target, an invalid Sonar token and an unreachable OSV", async () => {
