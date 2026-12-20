@@ -22,6 +22,20 @@ describe("live Screen input: dependency coordinates", () => {
     expect(npmCoordinates("[1]")).toEqual([]);
   });
 
+  it("accepts exactly the versions it accepted before (typescript:S8786 rewrite)", () => {
+    const versionsOf = (specs: Record<string, string>) => npmCoordinates(JSON.stringify({ dependencies: specs })).map((c) => c.version);
+    expect(versionsOf({ a: "1.2.3", b: "=10.20.30", c: "1.2.3+build_7", d: "1.2.3-rc.1", e: "01.2.3x" }))
+      .toEqual(["1.2.3", "10.20.30", "1.2.3+build_7", "1.2.3-rc.1", "01.2.3x"]);
+    expect(versionsOf({ a: "1.2", b: "1.2.x", c: "1..3", d: ".1.2.3", e: "1.2.3 || 2", f: "1.2.a", g: "1.2.3!", h: ">=1.2.3", i: "a.2.3" })).toEqual([]);
+  });
+
+  it("checks a long hostile version quickly", () => {
+    const start = performance.now();
+    npmCoordinates(JSON.stringify({ dependencies: { a: `1.2.${"3".repeat(50_000)}!` } }));
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(npmCoordinates("[1]")).toEqual([]);
+  });
+
   it("looks up publish times in npm and Maven Central, and fails closed when unknown", async () => {
     const fetchImpl = (async (input: string | URL) => {
       const url = String(input);

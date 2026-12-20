@@ -102,8 +102,28 @@ export function npmCoordinates(text: string): Coordinate[] {
   const all = { ...parsed.data.dependencies, ...parsed.data.devDependencies };
   return Object.entries(all).flatMap(([name, spec]) => {
     const version = spec.replace(/^[\^~=]/, "");
-    return /^\d+\.\d+\.\d+[\w.+-]*$/.test(version) ? [{ ecosystem: "npm" as const, name, version }] : [];
+    return isExactVersion(version) ? [{ ecosystem: "npm" as const, name, version }] : [];
   });
+}
+
+const isDigit = (c: string): boolean => c >= "0" && c <= "9";
+const isVersionChar = (c: string): boolean => isDigit(c) || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || "_.+-".includes(c);
+
+/**
+ * `<digits>.<digits>.<digit><version chars>`: what `^\d+\.\d+\.\d+[\w.+-]*$` matched, checked in one linear
+ * pass with no regex, so a long hostile version can't make it backtrack (typescript:S8786).
+ */
+function isExactVersion(version: string): boolean {
+  const first = version.indexOf(".");
+  const second = first < 0 ? -1 : version.indexOf(".", first + 1);
+  if (second < 0) {
+    return false;
+  }
+  const major = version.slice(0, first);
+  const minor = version.slice(first + 1, second);
+  const rest = version.slice(second + 1);
+  const digits = (s: string): boolean => s.length > 0 && [...s].every(isDigit);
+  return digits(major) && digits(minor) && isDigit(rest.charAt(0)) && [...rest].every(isVersionChar);
 }
 
 /** Publish time from Maven Central or the npm registry; undefined when unknown (Screen then holds it). */
