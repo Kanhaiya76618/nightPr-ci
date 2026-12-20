@@ -7,7 +7,7 @@ import type { SentinelFinding } from "../sentinel/types.js";
 import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { narrate, output, requireScreened, type StageArgs } from "./stage-util.js";
+import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
 
 export async function trigger(ctx: CaseContext): Promise<JsonObject> {
   const { workspaceId, repo, kind, caseId } = ctx.payload;
@@ -69,7 +69,7 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
     kind: "activity",
     run: async () => ({ ...(await ctx.ports.runTests(i + 1)) }),
   }));
-  const epoch = await runStageEpoch(ctx, "reproduce", steps);
+  const epoch = await runStageEpoch(ctx, "reproduce", steps, { onTakeover: sandboxTakeover(ctx, "reproduce") });
   const runs = steps.map((s) => TestRunSchema.parse(epoch.results[s.id]));
   const c = classifyRuns(runs);
   const failed = runs.filter((r) => r.exitCode !== 0).length;

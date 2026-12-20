@@ -211,6 +211,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
       fetchImpl: adapters.fetchImpl,
     }),
     sandboxSpec: ready.sandboxSpec, testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion,
+    ...(adapters.docker === undefined ? {} : { docker: adapters.docker }),
     tirionOptions: tirionOptionsOf(paths, ws, adapters),
     ...sonarOf(repo, sonarToken, adapters),
     fetchImpl: adapters.fetchImpl, sleep: adapters.sleep,

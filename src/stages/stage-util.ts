@@ -44,6 +44,27 @@ export function quarantined(args: StageArgs): boolean {
   return verdictOf(args) === "quarantine";
 }
 
+/**
+ * The takeover hook of a stage whose steps run the sandbox: a dead worker's DockerSandbox lease and leftover
+ * containers are cleared first (the step's own run is the check-before-act). A refusal is logged and thrown.
+ */
+export function sandboxTakeover(ctx: CaseContext, stage: StageName): (stepIds: readonly string[]) => Promise<void> {
+  return async (stepIds) => {
+    const recover = ctx.ports.recoverSandbox;
+    if (recover === undefined || !stepIds.some((id) => id.startsWith("test-run-"))) {
+      return;
+    }
+    const base = { caseId: ctx.payload.caseId, agent: STAGE_AGENT[stage], stage, resumed: true };
+    try {
+      const recovery = await recover();
+      ctx.log.write({ ...base, event: "sandbox.recovered", detail: `${recovery.status}: ${recovery.detail}` });
+    } catch (error) {
+      ctx.log.write({ ...base, event: "sandbox.recovery_refused", detail: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+  };
+}
+
 /** Record the guard's re-check of Tirion's diff: one allow, or one deny per violated rule. */
 export async function auditDiffRecheck(ctx: CaseContext, violations: readonly Violation[]): Promise<void> {
   for (const violation of violations.length === 0 ? [undefined] : violations) {

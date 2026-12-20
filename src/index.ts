@@ -11,12 +11,15 @@ import { runApi } from "./api/server.js";
 import { errorText, say, warn } from "./cli/output.js";
 import { loadConfig } from "./config/load.js";
 import { loadDotenv } from "./config/secrets.js";
-import { dockerBinary } from "./config/docker.js";
+import { dockerBinary, requireDocker } from "./config/docker.js";
 import { doctorTable, runCommand, runDoctor } from "./live/doctor.js";
 import { prepareLiveSecrets } from "./live/startup.js";
 import { writeRunNow } from "./control/requests.js";
 import { Paths, packageRoot } from "./paths.js";
-import { runPlugTest } from "./plugtest/plug-test.js";
+import { runPlugTest, type PlugTestReport } from "./plugtest/plug-test.js";
+import { dockerPlugOptions, type PlugTestBase } from "./plugtest/docker-phase.js";
+import { PLUG_TEST_SANDBOX_IMAGE } from "./constants.js";
+import { dockerRunner } from "./witness/witness.js";
 import { hasFixture } from "./replay/fixture.js";
 import { runScheduler } from "./schedule/scheduler.js";
 import type { Config } from "./schemas/config.js";
@@ -31,6 +34,7 @@ const USAGE = `Usage: nightcrawler <command> [options]
   stop                      ask a running crew to finish the current step and exit
   run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
   plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
+  plug-test --replay --docker   also kill -9 inside Reproduce while the real DockerSandbox runs
   report <ws> [night]       write the morning report to reports/<ws>/<night>.md
 
 Options: --root <dir> (default: .)  --config <file> (default: <root>/nightcrawler.yml)
@@ -44,6 +48,7 @@ const OPTIONS = {
   "worker-id": { type: "string" },
   replay: { type: "boolean" },
   live: { type: "boolean" },
+  docker: { type: "boolean" },
   help: { type: "boolean" },
 } as const;
 
@@ -172,19 +177,29 @@ async function plugTest(flags: Flags): Promise<number> {
   }
   const repoRoot = packageRoot();
   const root = path.resolve(flags.root ?? path.join(repoRoot, ".nightcrawler", `plug-test-${Date.now()}`));
-  const report = await runPlugTest({
+  const base: PlugTestBase = {
     entry: fileURLToPath(import.meta.url),
     configFile: path.resolve(flags.config ?? path.join(repoRoot, "nightcrawler.yml")),
     root,
     workspaceId: "petclinic-team",
     repo: "petclinic-night",
-    killAt: { stage: "verify", step: "open-draft-pr" },
-  });
+  };
+  const reports = [printPlugReport(await runPlugTest({ ...base, killAt: { stage: "verify", step: "open-draft-pr" } }))];
+  if (flags.docker === true) {
+    say("\nReproduce: kill -9 while the real DockerSandbox runs test-run-1");
+    const docker = dockerRunner(requireDocker(dockerBinary()));
+    const image = process.env["NC_PLUG_SANDBOX_IMAGE"] ?? PLUG_TEST_SANDBOX_IMAGE;
+    reports.push(printPlugReport(await runPlugTest(dockerPlugOptions({ ...base, root: `${root}-docker` }, docker, image))));
+  }
+  return reports.every((ok) => ok) ? 0 : 1;
+}
+
+function printPlugReport(report: PlugTestReport): boolean {
   say(report.resumeLine);
   say(`side effects: ${Object.entries(report.effects).map(([k, n]) => `${k} ${n}`).join(", ")}`);
   report.problems.forEach((p) => warn(`problem: ${p}`));
   say(`duplicates: ${report.duplicates}`);
-  return report.ok ? 0 : 1;
+  return report.ok;
 }
 
 async function main(argv: string[]): Promise<number> {

@@ -29,6 +29,20 @@ It ends with `duplicates: 0` and exit code 0, or it fails with the problems it f
 8. It counts side effects (push, PR, comment, label: exactly one each) and journal steps that succeeded
    more than once, then prints `duplicates: <n>`.
 
+## With the real DockerSandbox (`--docker`)
+
+```bash
+npm run plug-test:docker   # = npm run build && node dist/index.js plug-test --replay --docker
+```
+
+Runs the scenario above, then a second one in `.nightcrawler/plug-test-<time>-docker/`: Reproduce's test
+runs go through Omega's real `DockerSandbox` (network none, `sleep` in `alpine:3.20`, or
+`NC_PLUG_SANDBOX_IMAGE`). The crew is SIGKILLed while `test-run-1`'s container runs and Omega's source-root
+lease is held. On restart, the takeover of `test-run-1` finds the lease's owner dead on this host (checked
+against `state/cases/<ws>/<case>/sandbox-owner.json`), removes that worker's leftover container, clears the
+lease, and reruns the step. It fails if a lease or container is left behind, if the night log has no
+`sandbox.recovered` line, or on any duplicate. A lease whose owner is alive is never cleared. Needs Docker.
+
 ## Where to look afterwards
 
 | File | What it shows |

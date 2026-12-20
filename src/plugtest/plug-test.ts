@@ -19,7 +19,18 @@ export interface PlugTestOptions {
   readonly workspaceId: string;
   readonly repo: string;
   /** The step to kill inside (its GitHub call has been made, its journal entry still says started). */
-  readonly killAt: { readonly stage: string; readonly step: string };
+  readonly killAt: {
+    readonly stage: string;
+    readonly step: string;
+    /** The night-log event that says the step is inside its effect (default `github.effect`). */
+    readonly event?: string;
+  };
+  /** Extra environment for the crew (`--docker`: NC_PLUG_SANDBOX_IMAGE). */
+  readonly env?: Readonly<Record<string, string>>;
+  /** Waits, after the kill line, until the effect really is in flight (`--docker`: lease and container exist). */
+  readonly beforeKill?: (caseId: string) => Promise<void>;
+  /** More problems found after the case finished (`--docker`: a lease or container left behind). */
+  readonly afterCount?: (caseId: string) => Promise<readonly string[]>;
 }
 
 export interface PlugTestReport {
@@ -46,9 +57,12 @@ export async function runPlugTest(options: PlugTestOptions): Promise<PlugTestRep
     say(`1/4 starting the crew in ${options.root}`);
     const first = startCrew(options, "start-1.log");
     crews.push(first);
-    const killLine = await waitForLine(paths, options.workspaceId, (l) => l.event === "github.effect" && l.stage === options.killAt.stage && l.step === options.killAt.step);
+    const { stage, step, event = "github.effect" } = options.killAt;
+    const killLine = await waitForLine(paths, options.workspaceId, (l) => l.event === event && l.stage === stage && l.step === step);
     const caseId = killLine.caseId ?? "";
-    say(`2/4 case ${caseId} is inside ${options.killAt.stage}/${options.killAt.step}: GitHub said yes, the journal says started. SIGKILL.`);
+    await options.beforeKill?.(caseId);
+    const inside = event === "github.effect" ? "GitHub said yes" : `${event} in flight`;
+    say(`2/4 case ${caseId} is inside ${stage}/${step}: ${inside}, the journal says started. SIGKILL.`);
     killGroup(first, "SIGKILL");
     await exited(first);
 
@@ -61,7 +75,9 @@ export async function runPlugTest(options: PlugTestOptions): Promise<PlugTestRep
     await Promise.race([exited(second), sleep(PLUG_TEST_PHASE_TIMEOUT_MS)]);
 
     say("4/4 counting side effects and journal entries");
-    return await count(paths, options, caseId, resumed.detail);
+    const report = await count(paths, options, caseId, resumed.detail);
+    const more = (await options.afterCount?.(caseId)) ?? [];
+    return more.length === 0 ? report : { ...report, ok: false, problems: [...report.problems, ...more] };
   } finally {
     // Never leave a crew running behind us, also when a phase times out.
     crews.forEach((crew) => killGroup(crew, "SIGKILL"));
@@ -113,7 +129,7 @@ function startCrew(options: PlugTestOptions, logName: string): ChildProcess {
     {
       detached: true,
       stdio: ["ignore", out, out],
-      env: { ...process.env, NC_REPLAY_GITHUB_LATENCY_MS: String(PLUG_TEST_GITHUB_LATENCY_MS) },
+      env: { ...process.env, NC_REPLAY_GITHUB_LATENCY_MS: String(PLUG_TEST_GITHUB_LATENCY_MS), ...options.env },
     },
   );
 }
@@ -136,7 +152,7 @@ function exited(proc: ChildProcess): Promise<void> {
   return new Promise((resolve) => proc.once("exit", () => resolve()));
 }
 
-async function waitForLine(paths: Paths, workspaceId: string, match: (line: LogLine) => boolean): Promise<LogLine> {
+export async function waitForLine(paths: Paths, workspaceId: string, match: (line: LogLine) => boolean): Promise<LogLine> {
   const deadline = Date.now() + PLUG_TEST_PHASE_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const found = readLog(paths, workspaceId).find(match);
@@ -148,7 +164,7 @@ async function waitForLine(paths: Paths, workspaceId: string, match: (line: LogL
   throw new Error(`timed out after ${PLUG_TEST_PHASE_TIMEOUT_MS} ms waiting for the night log; see the start-*.log files`);
 }
 
-function readLog(paths: Paths, workspaceId: string): LogLine[] {
+export function readLog(paths: Paths, workspaceId: string): LogLine[] {
   const dir = path.dirname(paths.runLog(workspaceId, "2000-01-01"));
   if (!existsSync(dir)) {
     return [];

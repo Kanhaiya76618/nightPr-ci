@@ -39,6 +39,11 @@ export interface StageEpochOptions {
   readonly taskSuffix?: string;
   /** Journal epoch (default `attempt-1`); bisect uses one epoch per probe. */
   readonly epochId?: string;
+  /**
+   * Runs once, before the epoch, when steps are about to be taken over (a crash left them `started`). Its
+   * throw fails the stage without journaling the steps as failed, so a later attempt can take them over.
+   */
+  readonly onTakeover?: (stepIds: readonly string[]) => Promise<void>;
 }
 
 export async function runStageEpoch(
@@ -68,6 +73,9 @@ export async function runStageEpoch(
       caseId, agent, stage, step, event: "step.takeover", resumed: true,
       detail: "started before the crash and never finished; check-before-act decides whether to act",
     });
+  }
+  if (plan.startedStepIds.length > 0 && options.onTakeover !== undefined) {
+    await options.onTakeover(plan.startedStepIds);
   }
   const receipt = await runOmegaDurableTaskEpoch({
     taskId,

@@ -4,6 +4,8 @@ import type { Sandbox } from "@future-agi/omega-core";
 import { FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import type { Lesson } from "../memory/lessons.js";
 import { runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
+import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
+import type { DockerRun } from "../witness/witness.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
 import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/types.js";
 import type { CasePorts } from "../stages/context.js";
@@ -31,6 +33,8 @@ export interface LivePortsInput {
   readonly sandboxSpec: SandboxSpec;
   readonly testCommand: string;
   readonly sandbox: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
+  /** The docker CLI: on a takeover, finds and removes a dead worker's leftover sandbox containers. */
+  readonly docker?: DockerRun;
   readonly tirion: (options: FixerRunOptions) => Promise<FixerRun>;
   readonly tirionOptions: Omit<FixerRunOptions, "worktree" | "caseDir" | "task">;
   /** Set when the repo has a SonarQube project, a token and a pinned MCP image. */
@@ -52,6 +56,8 @@ export interface LivePortsInput {
 export function livePorts(input: LivePortsInput): CasePorts {
   const excerptFile = path.join(input.caseDir, "failing-output.txt");
   const tests = async (): Promise<TestRun> => {
+    // Who runs the sandbox, written before Omega's lease: what a takeover checks before clearing a stale one.
+    recordSandboxOwner(input.caseDir, input.worktree);
     const { run, output } = await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree), input.testCommand);
     if (run.exitCode !== 0 && !existsSync(excerptFile)) {
       mkdirSync(input.caseDir, { recursive: true });
@@ -64,6 +70,9 @@ export function livePorts(input: LivePortsInput): CasePorts {
     sentinelContext: input.sentinelContext,
     sentinel: input.sentinel,
     runTests: tests,
+    recoverSandbox: () => recoverStaleSandbox({
+      worktree: input.worktree, caseDir: input.caseDir, ...(input.docker === undefined ? {} : { docker: input.docker }),
+    }),
     get failingOutput(): string {
       return existsSync(excerptFile) ? readFileSync(excerptFile, "utf8") : "";
     },

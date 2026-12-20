@@ -13,15 +13,16 @@ afterEach(() => {
   delete process.env["NC_FAKE_CREW_MODE"];
 });
 
-function run() {
+function run(extra: Partial<Parameters<typeof runPlugTest>[0]> = {}) {
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   return runPlugTest({
+    ...extra,
     entry: FAKE_CREW,
     configFile: path.join(packageRoot(), "nightcrawler.yml"),
     root: mkdtempSync(path.join(tmpdir(), "nc-plug-")),
     workspaceId: "petclinic-team",
     repo: "petclinic-night",
-    killAt: { stage: "verify", step: "open-draft-pr" },
+    killAt: extra.killAt ?? { stage: "verify", step: "open-draft-pr" },
   });
 }
 
@@ -36,6 +37,20 @@ describe("runPlugTest (against a fake crew)", () => {
       duplicates: 0,
       problems: [],
     });
+  });
+
+  it("waits for beforeKill, and fails on a problem afterCount finds (a lease or container left behind)", async () => {
+    const seen: string[] = [];
+    const report = await run({
+      beforeKill: async (caseId) => {
+        seen.push(`before ${caseId}`);
+      },
+      afterCount: async (caseId) => [`sandbox container c1 left behind (${caseId})`],
+    });
+    expect(seen).toEqual(["before 280058eb0668"]);
+    expect(report.ok).toBe(false);
+    expect(report.duplicates).toBe(0);
+    expect(report.problems).toEqual(["sandbox container c1 left behind (280058eb0668)"]);
   });
 
   it("fails and counts a duplicate PR", async () => {

@@ -45,6 +45,18 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
   silently screens nothing; the content must be `{ text }`. A runtime error for a non-object would help.
 - 2026-12-19 (M3): one `skipped` check in a ground-truth receipt turns `decidePromotion` into
   `needs_human` (`oracle_insufficient`). Reasonable, but worth a line in the promotion docs.
+- 2026-12-20 (live bug): after a worker was SIGKILLed mid Reproduce step, the restarted worker failed the step
+  with "DockerSandbox source root has a foreign stale lease owned by process 67783; cross-process sharing or
+  automatic stale-lease reclamation is unsupported". `DockerSandbox` (1.5.0, `CrossProcessSourceRootLease` in
+  `dist/sandbox.js`) keeps a lease file per source root at `<tmpdir>/.omega-<uid>/source-root-leases/...`;
+  it even detects that the owner is dead ("stale") and still refuses, and there is no API to reclaim it. The
+  lease has no host id, so a caller can't safely judge a pid; the leftover container (labelled
+  `com.futureagi.omega.docker-sandbox`) carries no root or owner either. We record our own owner file
+  (host, pid, start time) before each run, and on a step takeover clear the lease and containers only for
+  this host's dead process, re-implementing Omega's private path and file format. What would help: a
+  documented `reclaimStaleLease(root)` (or an opt-in `staleLease: "reclaim"` policy) that checks pid plus
+  start time, a host id in the lease, and the root and owner as container labels. The docs don't mention
+  the lease at all, and a durable workflow's "take over the started step" is exactly when it bites.
 
 ## Tirion
 

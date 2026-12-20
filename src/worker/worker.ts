@@ -12,6 +12,14 @@ import { ReplayGithub, type ReplayEffect } from "../tools/replay-github.js";
 import { runCase, type CaseOutcome } from "../workflow/run-case.js";
 import { realAdapters, runLiveCase } from "../live/live-case.js";
 import { enqueueCandidates, type CaseCandidate } from "../schedule/sources.js";
+import { dockerBinary, requireDocker } from "../config/docker.js";
+import { openLessonStore, recallLessons } from "../memory/lessons.js";
+import { dockerReplayPorts } from "../replay/docker-ports.js";
+import type { ReplayFixture } from "../replay/fixture.js";
+import { replayPorts } from "../replay/ports.js";
+import type { CasePayload } from "../schemas/case.js";
+import type { CasePorts } from "../stages/context.js";
+import { dockerRunner } from "../witness/witness.js";
 
 export interface WorkerOptions {
   readonly paths: Paths;
@@ -123,15 +131,32 @@ async function runLeased(
   });
   const dir = payload.replayDir;
   await learnFromRecording({ dir, paths: options.paths, journal, log, workspaceId: payload.workspaceId, repo: payload.repo });
+  const fixture = loadFixture(payload.replayDir);
+  const ports = plugSandboxPorts(options.paths, payload, log, fixture);
   return runCase(payload, {
     paths: options.paths,
     journal,
     github,
     log,
-    fixture: loadFixture(payload.replayDir),
+    fixture,
+    ...(ports === undefined ? {} : { ports }),
     drain: signal,
     announce: say,
   });
+}
+
+/** `plug-test --docker` sets NC_PLUG_SANDBOX_IMAGE: Reproduce then runs in the real DockerSandbox. */
+function plugSandboxPorts(paths: Paths, payload: CasePayload, log: NightLog, fixture: ReplayFixture): CasePorts | undefined {
+  const image = process.env["NC_PLUG_SANDBOX_IMAGE"];
+  if (image === undefined || image === "") {
+    return undefined;
+  }
+  const dockerPath = requireDocker(dockerBinary());
+  const base: CasePorts = {
+    ...replayPorts(fixture),
+    recallLessons: (query: string) => recallLessons(openLessonStore(paths, payload.workspaceId, payload.repo), query),
+  };
+  return dockerReplayPorts({ base, paths, payload, log, image, dockerPath, docker: dockerRunner(dockerPath) });
 }
 
 function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: CaseOutcome, workerId: string): void {

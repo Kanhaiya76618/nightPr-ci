@@ -11,7 +11,7 @@ import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
 import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { auditDiffRecheck, narrate, optString, output, requireScreened, verdictOf, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, narrate, optString, output, requireScreened, sandboxTakeover, verdictOf, type StageArgs } from "./stage-util.js";
 import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
 
 interface Attempt {
@@ -55,7 +55,9 @@ export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObj
 }
 
 async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried: ChangeSet | undefined): Promise<Attempt> {
-  const local = await runStageEpoch(ctx, "verify", localSteps(ctx, retried), { taskSuffix: `attempt-${n}`, epochId: "local" });
+  const local = await runStageEpoch(ctx, "verify", localSteps(ctx, retried), {
+    taskSuffix: `attempt-${n}`, epochId: "local", onTakeover: sandboxTakeover(ctx, "verify"),
+  });
   const changeSet = ChangeSetSchema.parse(local.results["read-changeset"]);
   const violations = checkChangeSet(changeSet, caseBranch(ctx.payload.caseId), ctx.policy);
   const runs = Array.from({ length: TEST_RUNS }, (_, i) => TestRunSchema.parse(local.results[`test-run-${i + 1}`]));

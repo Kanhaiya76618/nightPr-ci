@@ -19,7 +19,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "start": "node dist/index.js start",
-    "plug-test": "npm run build && node dist/index.js plug-test --replay"
+    "plug-test": "npm run build && node dist/index.js plug-test --replay",
+    "plug-test:docker": "npm run build && node dist/index.js plug-test --replay --docker"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.5.0",

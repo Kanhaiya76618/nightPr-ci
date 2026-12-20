@@ -41,6 +41,8 @@ export const DEPENDENCY_COOLDOWN_HOURS = 72;
 export const TEST_RUN_TIMEOUT_MS = 15 * 60_000;
 /** Reproducer: how many times tests run (SPEC §5). */
 export const TEST_RUNS = 3;
+/** Reproducer: our owner record and Omega's lease each compute the process start time; they may differ by this much. */
+export const SANDBOX_OWNER_START_TOLERANCE_MS = 2_000;
 
 /** Fixer: Tirion's own --timeout (seconds) and model request cap (SPEC §6). */
 export const TIRION_TIMEOUT_S = 900;
@@ -107,3 +109,7 @@ export const VERIFY_ATTEMPTS = 2;
 export const PLUG_TEST_PHASE_TIMEOUT_MS = 120_000;
 /** plug-test: simulated GitHub response latency in replay mode (the gap the kill lands in). */
 export const PLUG_TEST_GITHUB_LATENCY_MS = 4_000;
+/** plug-test --docker: each Reproduce run sleeps this long in the real DockerSandbox (the gap the kill lands in). */
+export const PLUG_TEST_SANDBOX_SLEEP_S = 8;
+/** plug-test --docker: the image the sandbox runs (override with NC_PLUG_SANDBOX_IMAGE). */
+export const PLUG_TEST_SANDBOX_IMAGE = "alpine:3.20";
