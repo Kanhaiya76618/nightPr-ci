@@ -56,6 +56,10 @@ export const RECALLED_LESSONS = 5;
 /** Historian: merged PRs read on the first night, and the GitHub read timeout. */
 export const LEARN_MERGED_PRS = 50;
 export const GITHUB_TIMEOUT_MS = 15_000;
+/** Live GitHub client: attempts per call, first backoff (doubles), and the longest rate-limit wait. */
+export const GITHUB_MAX_ATTEMPTS = 4;
+export const GITHUB_RETRY_BASE_MS = 1_000;
+export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
 
 /** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
 export const SONAR_MCP_TIMEOUT_MS = 60_000;
