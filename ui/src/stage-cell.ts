@@ -2,26 +2,23 @@
  * Status vocabulary for every pill, dot and Stage View cell. Each status has its own colour (CSS class), icon and
  * text label, so no state is told by colour alone.
  */
-export type StageStatus = "done" | "running" | "needs_person" | "failed" | "skipped" | "pending";
+export type StageStatus = "done" | "running" | "needs_person" | "failed" | "skipped" | "pending" | "cancelled";
 
 export interface StatusMeta {
   readonly icon: string;
+  /** One word, as a CI tool says it. */
   readonly label: string;
-  /** The longer wording the run timeline's legend uses. */
-  readonly legend: string;
 }
 
 export const STATUS_META: Readonly<Record<StageStatus, StatusMeta>> = {
-  done: { icon: "✓", label: "Done", legend: "Done" },
-  running: { icon: "●", label: "Working now", legend: "Working now" },
-  needs_person: { icon: "!", label: "Needs you", legend: "Needs you" },
-  failed: { icon: "✕", label: "Stopped or failed", legend: "Stopped or failed" },
-  skipped: { icon: "–", label: "Not needed", legend: "Not needed for this case" },
-  pending: { icon: "○", label: "Not run yet", legend: "Not run yet" },
+  done: { icon: "✓", label: "Passed" },
+  running: { icon: "●", label: "Running" },
+  needs_person: { icon: "!", label: "Needs you" },
+  failed: { icon: "✕", label: "Failed" },
+  skipped: { icon: "–", label: "Skipped" },
+  pending: { icon: "○", label: "Waiting" },
+  cancelled: { icon: "⊘", label: "Cancelled" },
 };
-
-/** The legend under the run timeline (not run yet is shown dimmed, not listed). */
-export const LEGEND_ORDER: readonly StageStatus[] = ["done", "running", "needs_person", "failed", "skipped"];
 
 /** A status from the read model; anything unknown counts as not run (never as success). */
 export function toStatus(status: string): StageStatus {
@@ -70,7 +67,6 @@ export function stageCell(stage: string, status: string, durationMs?: number): S
     className: `cell cell-${s}`,
     icon: meta.icon,
     label: meta.label,
-    legend: meta.legend,
     duration,
     pulse: s === "running",
     title: `${titleCase(stage)}: ${meta.label}${duration === "—" ? "" : `, ${duration}`}`,
