@@ -44,7 +44,7 @@ export function Tour() {
   const last = state.index === TOUR_STOPS.length - 1;
   return (
     <div className="tour" role="dialog" aria-modal="false" aria-label={`Tour, stop ${state.index + 1} of ${TOUR_STOPS.length}`}>
-      <GlimFigure action="stand" />
+      <GlimFigure pose="stand" />
       <div className="speech speech-tour">
         <p><small className="num">{state.index + 1} / {TOUR_STOPS.length}</small> {stop.text}</p>
         <button type="button" className="btn" ref={next} onClick={() => dispatch("next")}>{last ? "Done" : "Next"}</button>{" "}

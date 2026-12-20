@@ -13,8 +13,10 @@ import { TheatreTab } from "./pages/Theatre.js";
 import { parseRoute, type Route } from "./route.js";
 import { clearToken, getToken, setToken } from "./token.js";
 import { EmptyState, NO_CASES, Skeleton } from "./ui/EmptyState.js";
-import { GlimLedge } from "./guide/Glim.js";
-import { GlimContext } from "./guide/glim-context.js";
+import { GlimLedge } from "./guide/GlimDesk.js";
+import { crewStateOf } from "./guide/glim-pose.js";
+import { href } from "./route.js";
+import { GlimContext, type DeskSource } from "./guide/glim-context.js";
 import { SignIn } from "./ui/SignIn.js";
 import { useLoad } from "./ui/useLoad.js";
 
@@ -115,6 +117,21 @@ export function App() {
   return <Console route={route} workspaces={auth.workspaces} onSignOut={() => { clearToken(); setAttempt((a) => a + 1); }} />;
 }
 
+/** The crew state Glim's desk reads: the stream, the cases, the stop request and whether the night's report exists. */
+function useDeskSource(ws: string, cases: readonly CaseRow[] | undefined, log: NightLog, reducedMotion: boolean): DeskSource {
+  const night = [...new Set((cases ?? []).map((c) => c.night))].sort((a, b) => b.localeCompare(a))[0];
+  const { data: crewInfo } = useLoad(() => api.crew(), `crew:${log.tick}`);
+  const { data: reportReady } = useLoad(
+    () => (night === undefined ? Promise.resolve(false) : api.report(ws, night).then(() => true, () => false)),
+    `${ws}:${night ?? ""}:${log.tick}`,
+  );
+  return {
+    state: crewStateOf({ lines: log.lines, cases: cases ?? [], stopping: crewInfo?.stopping ?? false, reportReady: reportReady === true }),
+    reportHref: href.report(ws, night),
+    reducedMotion,
+  };
+}
+
 function Console({ route, workspaces, onSignOut }: { readonly route: Route; readonly workspaces: readonly string[]; readonly onSignOut: () => void }) {
   const [theme, toggleTheme] = useTheme();
   const [glimHidden, toggleGlim] = useGlimHidden();
@@ -127,8 +144,9 @@ function Console({ route, workspaces, onSignOut }: { readonly route: Route; read
   const caseId = route.tab === "case" || route.tab === "theatre" ? route.id ?? cases?.[0]?.caseId : undefined;
   const repos = [...new Set((cases ?? []).flatMap((c) => (c.repo === undefined ? [] : [c.repo])))];
   const noCaseOpen = route.tab === "stages" || route.tab === "console" || route.tab === "report";
+  const desk = useDeskSource(ws, cases, log, reducedMotion);
   return (
-    <GlimContext.Provider value={{ hidden: glimHidden }}>
+    <GlimContext.Provider value={{ hidden: glimHidden, desk }}>
     <div className="app">
       <a className="skip-link" href="#main">Skip to content</a>
       <TopBar

@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { GLIM_EMPTY_PX, GlimFigure } from "../guide/Glim.js";
+import { GlimDesk } from "../guide/GlimDesk.js";
 import { GlimContext } from "../guide/glim-context.js";
 
 export interface EmptyAction {
@@ -12,10 +13,15 @@ export const NO_CASES = "No cases yet. I'm watching night-integration; I'll pick
 
 /** An empty state: Glim with its lantern, and one plain sentence plus what to do next as its bubble. */
 export function EmptyState({ text, action }: { readonly text: string; readonly action?: EmptyAction }) {
-  const { hidden } = useContext(GlimContext);
+  const { hidden, desk } = useContext(GlimContext);
+  const link = action === undefined ? null : <a className="btn" href={action.href}>{action.label}</a>;
+  if (!hidden && desk !== undefined) {
+    // Glim's desk scene says the sentence in its bubble (the only live region); the next action sits under it.
+    return <div className="empty empty-desk"><GlimDesk say={text} />{link}</div>;
+  }
   return (
     <div className="empty" role="status">
-      {hidden ? null : <GlimFigure action="stand" size={GLIM_EMPTY_PX} />}
+      {hidden ? null : <GlimFigure pose="stand" size={GLIM_EMPTY_PX} />}
       <div className="speech speech-empty">
         <p>{text}</p>
         {action === undefined ? null : <a className="btn" href={action.href}>{action.label}</a>}

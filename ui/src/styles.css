@@ -129,7 +129,7 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 .speech:hover { border-color: var(--muted); border-left-color: var(--accent); }
 .speech-open { display: inline-block; margin-left: 0.3rem; color: var(--accent); font-weight: 600; white-space: nowrap; }
 [data-theme="light"] .speech-open { color: var(--focus); }
-.glim-track { grid-column: 1 / -1; grid-row: 1; position: relative; height: 58px; }
+.glim-track { position: relative; height: 40px; container-type: inline-size; }
 .g-eye { transform-box: fill-box; transform-origin: center; animation: glim-blink 5s infinite; }
 .g-lantern { animation: glim-flicker 3.2s ease-in-out infinite; }
 @keyframes glim-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
@@ -140,7 +140,7 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 .speech-ledge { margin: 0 0 1.4rem; max-width: 26rem; cursor: default; }
 .glim-seat { display: grid; justify-items: center; }
 .g-ledge { width: 84px; height: 8px; border-radius: 2px 2px 0 0; background: var(--raised); border: 1px solid var(--border); border-bottom: 0; }
-.glim { position: absolute; bottom: 0; left: calc((var(--glim-at) + 0.5) * 100% / 7); transform: translateX(-50%); }
+.glim { position: absolute; bottom: 0; left: calc((var(--glim-at) + 0.5) * 100% / var(--glim-n, 7)); transform: translateX(-50%); }
 .glim-svg { display: block; }
 .g-body { fill: var(--glim-body); stroke: var(--glim-edge); stroke-width: 1.5; }
 .g-leg, .g-arm { fill: var(--glim-body); stroke: var(--glim-edge); stroke-width: 1; }
@@ -151,15 +151,79 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 .g-sign-mark { fill: var(--failed-ink); }
 .glim-hop { animation: glim-hop 400ms ease-in-out both; }
 .glim-jump { animation: glim-jump 700ms ease-out 2; }
-.glim-wave .g-wave { transform-box: fill-box; transform-origin: 50% 100%; animation: glim-wave 900ms ease-in-out infinite; }
+.g-pose-wave .g-arm-l-group { transform-box: view-box; transform-origin: 13px 36px; animation: glim-wave 900ms ease-in-out infinite; }
 .glim-still, .glim-still * { animation: none !important; }
 @keyframes glim-hop {
-  from { left: calc((var(--glim-from) + 0.5) * 100% / 7); transform: translate(-50%, 0); }
+  from { transform: translate(calc(-50% + (var(--glim-from) - var(--glim-at)) * 100cqw / var(--glim-n, 7)), 0); }
   50% { transform: translate(-50%, -24px); }
-  to { left: calc((var(--glim-at) + 0.5) * 100% / 7); transform: translate(-50%, 0); }
+  to { transform: translate(-50%, 0); }
 }
 @keyframes glim-jump { 40% { transform: translate(-50%, -14px); } }
 @keyframes glim-wave { 50% { transform: rotate(-18deg); } }
+.g-mug { fill: var(--d-mug); stroke: var(--glim-edge); }
+.g-report { fill: var(--d-paper); stroke: var(--glim-edge); }
+.g-report-line { fill: var(--muted); }
+
+/* Glim's night desk: the scene takes no pointer except its bubble and the report card; transform and opacity only. */
+.desk { display: grid; gap: 0.3rem; justify-items: start; pointer-events: none; }
+.desk .speech, .desk-card { pointer-events: auto; }
+.desk-say { margin: 0; max-width: 24rem; cursor: default; }
+.desk-stage { position: relative; }
+.desk-svg { display: block; height: auto; border-radius: 6px; border: 1px solid var(--border); }
+.desk-mini { display: none; }
+.desk-card { position: absolute; left: 0.4rem; top: 0.4rem; padding: 0.15rem 0.5rem; font-size: 0.78rem; border-radius: 4px; background: var(--raised); border: 1px solid var(--border); }
+.d-wall { fill: var(--d-wall); }
+.d-floor { fill: var(--d-floor); }
+.d-frame { fill: var(--d-frame); }
+.d-sky-night { fill: var(--d-sky-night); }
+.d-sky-day { fill: var(--d-sky-day); }
+.d-sky-sunrise { fill: var(--d-sky-night); }
+.d-dawn { fill: var(--d-dawn); }
+.d-sun, .d-moon { fill: var(--accent); }
+.d-moon { fill: var(--logo-moon); }
+.d-clock { fill: var(--d-paper); stroke: var(--d-frame); stroke-width: 1.5; }
+.d-hand { fill: var(--d-ink); }
+.d-chair { fill: var(--d-chair); }
+.d-desk { fill: var(--d-desk); }
+.d-laptop { fill: var(--d-laptop); }
+.d-screen { fill: var(--accent); }
+.d-code-line { fill: var(--accent-ink); opacity: 0.35; }
+.d-screen-text { fill: var(--accent-ink); font: 600 5px var(--font); }
+.d-alert { fill: var(--failed); font: 800 16px var(--font); }
+.d-mug { fill: var(--d-mug); }
+.d-steam { fill: none; stroke: var(--d-steam); stroke-width: 1; stroke-linecap: round; opacity: 0.6; }
+.d-stem { fill: var(--d-laptop); }
+.d-lamp-head { fill: var(--accent); }
+.d-light { fill: var(--accent); opacity: 0.12; }
+.d-lamp-dim .d-lamp-head { opacity: 0.35; }
+.d-lamp-dim .d-light { opacity: 0; }
+.desk-motion-full .d-code { animation: d-code 2.4s linear infinite; }
+.desk-motion-full .g-pose-type .g-arm-l-group, .desk-motion-full .g-pose-type .g-arm-r-group { animation: d-type 0.35s ease-in-out infinite alternate; }
+.desk-motion-full .g-pose-type .g-arm-r-group { animation-delay: 0.17s; }
+.desk-motion-full .g-pose-sip .g-arm-r-group { transform-box: view-box; transform-origin: 45px 44px; animation: d-sip 12s ease-in-out infinite; }
+.desk-motion-full.desk-mood-idle .g-eyes { animation: d-look 12s ease-in-out infinite; }
+.desk-motion-full .g-pose-cheer .g-arm-r-group { animation: d-cheer 0.5s ease-in-out infinite alternate; }
+.desk-motion-full .g-pose-stretch { animation: d-stretch 3s ease-in-out infinite alternate; }
+.d-steam { animation: d-steam 2.6s ease-out infinite; }
+.d-steam-2 { animation-delay: 0.9s; }
+.d-steam-3 { animation-delay: 1.7s; }
+.desk-motion-calm .g-lantern, .desk-motion-calm .g-arm-l-group { animation: none; }
+.desk-motion-paused, .desk-motion-paused * { animation-play-state: paused !important; }
+.desk-motion-off, .desk-motion-off * { animation: none !important; }
+@keyframes d-code { to { transform: translateY(-16px); } }
+@keyframes d-type { to { transform: translateY(1.5px); } }
+@keyframes d-sip { 0%, 80%, 100% { transform: rotate(0deg); } 86%, 94% { transform: rotate(-140deg); } }
+@keyframes d-look { 0%, 40%, 100% { transform: translateX(0); } 50%, 70% { transform: translateX(-3px); } }
+@keyframes d-cheer { to { transform: translateY(-2px); } }
+@keyframes d-stretch { to { transform: translateY(-1.5px); } }
+@keyframes d-steam { 0% { transform: translateY(2px); opacity: 0; } 30% { opacity: 0.6; } 100% { transform: translateY(-6px); opacity: 0; } }
+.empty-desk { align-items: flex-end; }
+.glim-ledge .desk { justify-items: end; }
+@media (max-width: 600px) {
+  .desk-svg { display: none; }
+  .desk-mini { display: block; }
+  .desk-card { position: static; }
+}
 
 /* Stage panel and safety strip. */
 .stage-panel { padding: 0.5rem 1rem 0.9rem; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }

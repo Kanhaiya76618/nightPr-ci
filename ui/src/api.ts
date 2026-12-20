@@ -68,6 +68,8 @@ export const api = {
   workspaces: () => get<{ workspaces: string[] }>("/api/workspaces").then((r) => r.workspaces),
   cases: (ws: string) => get<{ cases: CaseRow[] }>(`/api/ws/${encodeURIComponent(ws)}/cases`).then((r) => r.cases),
   case: (ws: string, id: string) => get<CaseDetail>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}`),
+  /** Whether the crew's stop request is pending (`state/STOP`). */
+  crew: () => get<{ stopping: boolean }>("/api/crew"),
   /** The case's saved Witness run (frames as URLs and actions), for replay. */
   witness: (ws: string, id: string) => get<WitnessRunData>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}/witness`),
   /** The morning report's markdown for one night. */

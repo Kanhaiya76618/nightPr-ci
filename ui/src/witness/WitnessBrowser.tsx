@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, streamWitness } from "../api.js";
-import { GlimFigure } from "../guide/Glim.js";
+import { GlimFigure, figureFor } from "../guide/Glim.js";
 import { GlimContext } from "../guide/glim-context.js";
 import { useReducedMotion } from "../layout.js";
 import {
@@ -118,7 +118,7 @@ export function WitnessBrowserView(p: WitnessBrowserViewProps) {
   return (
     <section className="wb" aria-label="Witness browser">
       <div className="wb-glim">
-        {hidden ? null : <GlimFigure action={current?.result === "fail" ? "sign" : "stand"} size={44} />}
+        {hidden ? null : <GlimFigure {...figureFor(current?.result === "fail" ? "sign" : "stand")} size={44} />}
         <p className="speech wb-say" aria-live="polite">{say}</p>
       </div>
       <div className="wb-body">

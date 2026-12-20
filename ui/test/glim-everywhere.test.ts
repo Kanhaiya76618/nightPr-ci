@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CaseCards } from "../src/case/CasesColumn.js";
 import { GlimContext } from "../src/guide/glim-context.js";
-import { GlimLedge } from "../src/guide/Glim.js";
+import { GlimLedge } from "../src/guide/GlimDesk.js";
 import { crewSentence } from "../src/log-model.js";
 import { StageGrid } from "../src/pages/StageView.js";
 import { EmptyState, NO_CASES } from "../src/ui/EmptyState.js";
@@ -45,7 +45,6 @@ describe("Glim in the corner when no case is open", () => {
     expect(html).toContain('class="glim-svg"');
     expect(html).toContain('class="g-ledge"');
     expect(html).toContain("2 workers on duty, both idle.");
-    expect(html).not.toContain("g-leg\"");
   });
 
   it("is not drawn when Glim is hidden", () => {

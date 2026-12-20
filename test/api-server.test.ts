@@ -75,10 +75,13 @@ describe("api server", () => {
     expect((await app.inject({ method: "POST", url: "/api/ws/team-a/stop" })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: "/api/ws/team-b/stop", headers: { authorization: "Bearer tok-a" } })).statusCode).toBe(404);
     expect(existsSync(paths.stopFile)).toBe(false);
+    expect((await app.inject({ url: "/api/crew", headers: { authorization: "Bearer tok-a" } })).json()).toEqual({ stopping: false });
+    expect((await app.inject({ url: "/api/crew", headers: { authorization: "Bearer nope" } })).statusCode).toBe(200);
     const res = await app.inject({ method: "POST", url: "/api/ws/team-a/stop", headers: { authorization: "Bearer tok-a" } });
     expect(res.statusCode).toBe(202);
     expect(res.json()).toEqual({ ok: true, stopping: true });
     expect(existsSync(paths.stopFile)).toBe(true);
+    expect((await app.inject({ url: "/api/crew", headers: { authorization: "Bearer tok-a" } })).json()).toEqual({ stopping: true });
     expect((await app.inject({ method: "POST", url: "/api/ws/team-a/cases", headers: { authorization: "Bearer tok-a" } })).statusCode).toBe(405);
   });
 

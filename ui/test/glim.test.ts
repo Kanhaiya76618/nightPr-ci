@@ -39,10 +39,10 @@ describe("where Glim stands", () => {
       stages: at(statuses), selected: "trigger", onSelect: () => undefined, reducedMotion: false, previousAt: previous, bubble: undefined, onBubble: () => undefined,
     }));
     const before = render(["done", "running"]);
-    expect(before).toContain('style="--glim-at:1;--glim-from:1"');
+    expect(before).toContain('style="--glim-at:1;--glim-from:1;--glim-n:7"');
     expect(before).toMatch(/class="glim glim-stand"/);
     const after = render(["done", "done", "running"], 1);
-    expect(after).toContain('style="--glim-at:2;--glim-from:1"');
+    expect(after).toContain('style="--glim-at:2;--glim-from:1;--glim-n:7"');
     expect(after).toMatch(/class="glim glim-stand glim-hop"/);
     expect(after).toContain('aria-label="Glim is at Reproduce"');
   });

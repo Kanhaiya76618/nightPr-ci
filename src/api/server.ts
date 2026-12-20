@@ -139,6 +139,10 @@ function caseOf(auth: ApiAuth, model: () => DatabaseSync): CaseOf {
  * writes). Workers finish their current step and exit. Only a token holder of the workspace may ask.
  */
 function stopRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth): void {
+  // Crew state for Glim's desk: whether the stop request is pending. Readers of any workspace may ask.
+  app.get("/api/crew", async (req, reply) => (auth.workspacesFor(req).size === 0
+    ? reply.code(404).send({ error: "not found" })
+    : { stopping: existsSync(paths.stopFile) }));
   app.post<{ Params: { ws: string } }>("/api/ws/:ws/stop", async (req, reply) => {
     const ws = req.params.ws;
     if (!IdSchema.safeParse(ws).success || auth.controlsFor?.(req).has(ws) !== true) {

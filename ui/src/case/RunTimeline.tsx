@@ -65,8 +65,8 @@ export function RunTimeline(p: RunTimelineProps) {
   return (
     <section className="timeline" aria-label="Run timeline" data-tour="pipeline">
       {p.glimHidden === true || p.bubble === undefined ? null : <GlimSpeech bubble={p.bubble} onBubble={p.onBubble} />}
-      <ol className={p.glimHidden === true ? "tl-nodes" : "tl-nodes tl-with-glim"}>
-        {p.glimHidden === true ? null : <GlimTrack pose={pose} stageName={STAGE_NAMES[pose.at] ?? "trigger"} {...(p.asleep === undefined ? {} : { asleep: p.asleep })} />}
+      {p.glimHidden === true ? null : <GlimTrack pose={pose} stageName={STAGE_NAMES[pose.at] ?? "trigger"} {...(p.asleep === undefined ? {} : { asleep: p.asleep })} />}
+      <ol className="tl-nodes">
         {p.stages.map((s, i) => <Node key={s.stage} s={s} i={i} at={pose.at} passed={passed} selected={s.stage === p.selected} onSelect={p.onSelect} />)}
       </ol>
       <Legend />
