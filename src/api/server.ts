@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
@@ -15,6 +15,8 @@ const SSE_HEARTBEAT_MS = 15_000;
 export interface ApiAuth {
   /** Workspaces the request may read: from its token, never from the URL or body alone. */
   workspacesFor(req: FastifyRequest): ReadonlySet<string>;
+  /** Workspaces whose token may ask the crew to stop (a public reader never can). */
+  controlsFor?(req: FastifyRequest): ReadonlySet<string>;
 }
 
 /**
@@ -30,12 +32,14 @@ export function envAuth(env: NodeJS.ProcessEnv = process.env): ApiAuth {
     }
   }
   const pub = (env["NC_PUBLIC_WORKSPACES"] ?? "").split(",").map((w) => w.trim()).filter((w) => w !== "");
+  const granted = (req: FastifyRequest): string[] => {
+    const header = req.headers.authorization ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+    return tokens.get(token) ?? [];
+  };
   return {
-    workspacesFor(req) {
-      const header = req.headers.authorization ?? "";
-      const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
-      return new Set([...pub, ...(tokens.get(token) ?? [])]);
-    },
+    workspacesFor: (req) => new Set([...pub, ...granted(req)]),
+    controlsFor: (req) => new Set(granted(req)),
   };
 }
 
@@ -106,9 +110,27 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
       streamEvents(req, reply, model(), ws);
     }
   });
+  stopRoute(app, paths, auth);
   serveUi(app);
   app.setNotFoundHandler((req, reply) => reply.code(req.method === "GET" ? 404 : 405).send({ error: req.method === "GET" ? "not found" : "read-only API" }));
   return app;
+}
+
+/**
+ * The one write the API allows: the existing stop control request (`state/STOP`, the file `nightcrawler stop`
+ * writes). Workers finish their current step and exit. Only a token holder of the workspace may ask.
+ */
+function stopRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth): void {
+  app.post<{ Params: { ws: string } }>("/api/ws/:ws/stop", async (req, reply) => {
+    const ws = req.params.ws;
+    if (!IdSchema.safeParse(ws).success || auth.controlsFor?.(req).has(ws) !== true) {
+      return reply.code(404).send({ error: "not found" });
+    }
+    mkdirSync(paths.state, { recursive: true });
+    writeFileSync(paths.stopFile, `${new Date().toISOString()} stop requested from the UI for ${ws}\n`);
+    hostLog(paths).write({ agent: "api", event: "stop.requested", detail: `stop everything, asked from the UI by a ${ws} token` });
+    return reply.code(202).send({ ok: true, stopping: true });
+  });
 }
 
 /** Witness evidence a page may load: frames, screenshots, videos and traces. Nothing else is served. */

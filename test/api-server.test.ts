@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -65,6 +65,21 @@ describe("api server", () => {
   it("refuses methods other than GET", async () => {
     const base = await start(freshPaths());
     expect((await fetch(`${base}/healthz`, { method: "POST" })).status).toBe(405);
+  });
+
+  it("writes only the existing stop request, for a token holder of the workspace, never a public reader", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    app = buildApi(paths, envAuth({ NC_API_TOKENS: "tok-a=team-a", NC_PUBLIC_WORKSPACES: "team-b" }));
+    expect((await app.inject({ method: "POST", url: "/api/ws/team-b/stop" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/api/ws/team-a/stop" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/api/ws/team-b/stop", headers: { authorization: "Bearer tok-a" } })).statusCode).toBe(404);
+    expect(existsSync(paths.stopFile)).toBe(false);
+    const res = await app.inject({ method: "POST", url: "/api/ws/team-a/stop", headers: { authorization: "Bearer tok-a" } });
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ ok: true, stopping: true });
+    expect(existsSync(paths.stopFile)).toBe(true);
+    expect((await app.inject({ method: "POST", url: "/api/ws/team-a/cases", headers: { authorization: "Bearer tok-a" } })).statusCode).toBe(405);
   });
 
   it("is ready only when the state folder is writable", async () => {
