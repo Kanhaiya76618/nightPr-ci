@@ -37,7 +37,7 @@ export class FakeGithub {
   readonly comments = new Map<number, string[]>();
   readonly labels = new Map<number, string[]>();
   readonly issues: { number: number; title: string; body: string }[] = [];
-  readonly reviews = new Map<number, { commit_id: string; body: string; event: string }[]>();
+  readonly reviews = new Map<number, { commit_id: string; body: string; event: string; comments: { path: string; line: number; body: string }[] }[]>();
   readonly ancestors = new Set<string>();
   /** Check runs per branch; a branch not in `refs` answers 422 like GitHub does. */
   readonly checkRuns = new Map<string, { name: string; conclusion: string | null; head_sha: string }[]>();
@@ -158,10 +158,14 @@ export class FakeGithub {
     if (m[2] === "/reviews") {
       const list = this.reviews.get(pull.number) ?? [];
       if (method === "POST") {
-        this.reviews.set(pull.number, [...list, { commit_id: String(b["commit_id"]), body: String(b["body"]), event: String(b["event"]) }]);
+        const comments = (b["comments"] as { path: string; line: number; body: string }[] | undefined) ?? [];
+        this.reviews.set(pull.number, [...list, { commit_id: String(b["commit_id"]), body: String(b["body"]), event: String(b["event"]), comments }]);
         return Response.json({ id: list.length + 1 });
       }
-      return Response.json(list);
+      return Response.json(list.map(({ comments: _c, ...r }) => r));
+    }
+    if (m[2] === "/comments" && method === "GET") {
+      return Response.json((this.reviews.get(pull.number) ?? []).flatMap((r) => r.comments));
     }
     return undefined;
   }

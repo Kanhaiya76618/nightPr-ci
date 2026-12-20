@@ -18,7 +18,9 @@ export type GuardRule =
   | "screen_first"
   | "untrusted_text"
   | "workspace_scope"
-  | "tool_not_allowed";
+  | "tool_not_allowed"
+  | "proof_non_test"
+  | "proof_no_test";
 
 export interface GuardPolicy {
   readonly maxDiffLines: number;
@@ -119,6 +121,25 @@ export function checkUntrustedWrite(untrustedText: boolean, mutating: boolean): 
 }
 
 /** The guard's re-check of a ChangeSet after every Tirion run, whatever Tirion reported. */
+/**
+ * Proof-first (SPEC §8): a proof diff may only add new test files. Any change to a non-test file, any edit to
+ * an existing test, and a diff with no new test at all are refused, as are forbidden and tripwire paths.
+ */
+export function checkProofChangeSet(changeSet: { readonly files: readonly ChangedFile[] }, policy: GuardPolicy): Violation[] {
+  const perFile = changeSet.files.flatMap((f): (Violation | undefined)[] => {
+    const isTest = matchesAny(policy.testPaths, f.path) !== undefined;
+    return [
+      isTest ? checkExistingTestEdit(f, policy) : { rule: "proof_non_test", path: f.path, detail: "a proof may only add a new test file" },
+      checkForbiddenPath(f.path, policy),
+      checkTripwirePath(f.path),
+    ];
+  });
+  const added = changeSet.files.some((f) => f.status === "A" && matchesAny(policy.testPaths, f.path) !== undefined);
+  const none: Violation[] = added ? [] : [{ rule: "proof_no_test", detail: "the proof added no new test file" }];
+  const violations = perFile.filter((v): v is Violation => v !== undefined);
+  return violations.length > 0 ? violations : none;
+}
+
 export function checkChangeSet(changeSet: { readonly files: readonly ChangedFile[] }, branch: string, policy: GuardPolicy): Violation[] {
   const lines = changeSet.files.reduce((n, f) => n + f.added + f.removed, 0);
   const perFile = changeSet.files.flatMap((f) => [

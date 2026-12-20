@@ -1,5 +1,7 @@
 import type { JsonObject } from "@future-agi/omega-core";
 import { checkBranch } from "../guard/rules.js";
+import type { Finding } from "../hunt/finding.js";
+import { buildReview } from "../hunt/review.js";
 import type { StageStep } from "../stages/stage-epoch.js";
 import { INTEGRATION_BRANCH, marker, type GithubPort } from "../tools/github-port.js";
 
@@ -114,6 +116,28 @@ export function postReviewStep(d: CourierDeps, review: ReviewRequest, id = "post
       }
       await d.github.postReview({ ...review, event: "COMMENT", body: `${review.body}\n\n${note}` });
       return { prNumber: review.prNumber };
+    },
+  };
+}
+
+/**
+ * The Hunter's review of an outside PR: event "COMMENT" only, one per head SHA (case marker), and findings
+ * whose marker is already on the PR (from an earlier push) are dropped before anything is sent.
+ */
+export function postFindingsStep(d: CourierDeps, prNumber: number, headSha: string, findings: readonly Finding[], id = "post-review"): StageStep {
+  return {
+    id,
+    kind: "activity",
+    run: async () => {
+      if (await d.github.hasReview(prNumber, headSha, marker(d.caseId, "review"))) {
+        return skip({ prNumber, posted: 0 });
+      }
+      const review = buildReview({ caseId: d.caseId, prNumber, headSha, findings, existingMarkers: await d.github.reviewMarkers(prNumber) });
+      if (review === undefined) {
+        return skip({ prNumber, posted: 0 });
+      }
+      await d.github.postReview(review);
+      return { prNumber, posted: review.comments.length };
     },
   };
 }

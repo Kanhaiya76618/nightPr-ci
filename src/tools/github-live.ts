@@ -5,7 +5,8 @@ import {
   GITHUB_RETRY_BASE_MS,
   GITHUB_TIMEOUT_MS,
 } from "../constants.js";
-import { findMarker, INTEGRATION_BRANCH, type GithubPort, type ReviewInput } from "./github-port.js";
+import { findingMarkersIn } from "../hunt/finding.js";
+import { findMarker, INTEGRATION_BRANCH, ReviewInputSchema, type GithubPort, type ReviewInput } from "./github-port.js";
 
 /**
  * The live GitHub client: GithubPort over the REST API with `fetch` (no dependency). Every write refuses any
@@ -147,6 +148,13 @@ export class LiveGithub implements GithubPort {
     return match === undefined ? undefined : Number(match["number"]);
   }
 
+  async reviewMarkers(prNumber: number): Promise<readonly string[]> {
+    const n = issueNo(prNumber);
+    const reviews = (await this.get(`${this.repoPath}/pulls/${n}/reviews?per_page=100`)) as Json[];
+    const comments = (await this.get(`${this.repoPath}/pulls/${n}/comments?per_page=100`)) as Json[];
+    return [...reviews, ...comments].flatMap((r) => findingMarkersIn(String(r["body"] ?? "")));
+  }
+
   async hasReview(prNumber: number, headSha: string, marker: string): Promise<boolean> {
     const list = (await this.get(`${this.repoPath}/pulls/${issueNo(prNumber)}/reviews?per_page=100`)) as Json[];
     return list.some((r) => r["commit_id"] === headSha && String(r["body"] ?? "").includes(marker));
@@ -219,8 +227,13 @@ export class LiveGithub implements GithubPort {
     if ((input.event as string) !== REVIEW_EVENT) {
       throw new GithubRefusal(`review event ${String(input.event)}: only ${REVIEW_EVENT} exists`);
     }
+    const valid = ReviewInputSchema.safeParse(input);
+    if (!valid.success) {
+      throw new GithubRefusal("the review does not match the review schema");
+    }
     const n = issueNo(input.prNumber);
-    const body = { commit_id: input.headSha, body: input.body, event: REVIEW_EVENT, comments: input.comments };
+    const comments = valid.data.comments.map((c) => ({ path: c.path, line: c.line, side: c.side ?? "RIGHT", body: c.body }));
+    const body = { commit_id: input.headSha, body: input.body, event: REVIEW_EVENT, comments };
     await this.write("POST", `${this.repoPath}/pulls/${n}/reviews`, body,
       this.markerCheck(input.body, (m) => this.hasReview(n, input.headSha, m)));
   }

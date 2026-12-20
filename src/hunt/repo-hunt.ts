@@ -1,0 +1,67 @@
+import { runOmegaDurableTaskEpoch, type JsonValue, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
+import type { NightLog } from "../log/night-log.js";
+import type { CaseCandidate } from "../schedule/sources.js";
+import { FindingSchema, findingId, type Finding, type Lead } from "./finding.js";
+
+/**
+ * The repo bug hunt (docs/architecture.md §17.2): prove each lead once, as a journaled activity keyed by its
+ * finding id, so a crash or a second night never proves (or reports) the same lead twice. Confirmed findings
+ * become `repo_bug` cases (case id = the finding's fingerprint); suspected ones go to the report.
+ */
+export interface RepoHuntInput {
+  readonly journal: OmegaDurableTaskJournalStore;
+  readonly log: NightLog;
+  readonly workspaceId: string;
+  readonly repo: string;
+  readonly leads: readonly Lead[];
+  readonly prove: (lead: Lead) => Promise<Finding>;
+}
+
+export interface RepoHuntResult {
+  readonly confirmed: readonly Finding[];
+  readonly suspected: readonly Finding[];
+  readonly candidates: readonly CaseCandidate[];
+}
+
+export function findingCandidate(workspaceId: string, repo: string, f: Finding): CaseCandidate {
+  return {
+    workspaceId, repo, kind: "repo_bug", priority: "normal",
+    title: `Bug in ${f.lead.file}: ${f.lead.claim}`.slice(0, 200),
+    signature: { rule: f.lead.rule, file: f.lead.file, snippet: f.lead.snippet },
+    target: { ref: "main" },
+  };
+}
+
+export async function runRepoHunt(input: RepoHuntInput): Promise<RepoHuntResult> {
+  const findings: Finding[] = [];
+  for (const lead of input.leads) {
+    const id = findingId(lead);
+    const receipt = await runOmegaDurableTaskEpoch({
+      taskId: `${input.workspaceId}/hunt/${input.repo}`,
+      epochId: id,
+      journal: input.journal,
+      tenancy: { workspaceId: input.workspaceId },
+      steps: [{
+        stepId: "prove",
+        stepKind: "activity",
+        handler: async () => ({ result: JSON.parse(JSON.stringify(await input.prove(lead))) as JsonValue }),
+      }],
+    });
+    const step = receipt.steps.find((s) => s.stepId === "prove");
+    if (receipt.status !== "succeeded" || step?.result === undefined) {
+      input.log.write({ agent: "Hunter", event: "hunt.failed", detail: `${lead.file}: ${step?.error ?? receipt.summary}` });
+      continue;
+    }
+    const finding = FindingSchema.parse(step.result);
+    findings.push(finding);
+    if (!step.replayed) {
+      input.log.write({ agent: "Hunter", event: finding.status === "confirmed" ? "hunt.confirmed" : "hunt.suspected", detail: `${lead.file}: ${finding.reason}` });
+    }
+  }
+  const confirmed = findings.filter((f) => f.status === "confirmed");
+  return {
+    confirmed,
+    suspected: findings.filter((f) => f.status === "suspected"),
+    candidates: confirmed.map((f) => findingCandidate(input.workspaceId, input.repo, f)),
+  };
+}

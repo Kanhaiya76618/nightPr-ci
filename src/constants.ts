@@ -75,6 +75,23 @@ export const GIT_FETCH_TIMEOUT_MS = 5 * 60_000;
 export const REGISTRY_TIMEOUT_MS = 15_000;
 export const FAILING_OUTPUT_MAX_CHARS = 8_000;
 
+/** Hunter: leads proved per repo hunt (`hunt.repo.maxCandidates`) and per PR; failing output shown in a review comment. */
+export const HUNT_REPO_MAX_LEADS = 5;
+export const HUNT_PR_MAX_LEADS = 3;
+export const REVIEW_OUTPUT_MAX_CHARS = 1_500;
+
+/** Witness: host-wide Chromium runs, a slot's lease (renewed while a journey runs), and how often a waiter looks again. */
+export const BROWSER_SLOTS = 2;
+export const BROWSER_SLOT_LEASE_MS = 60_000;
+export const BROWSER_SLOT_POLL_MS = 1_000;
+/** Witness: frames kept per second, size and quality; the app's start-up wait; one journey's limit. */
+export const WITNESS_MAX_FPS = 5;
+export const WITNESS_FRAME_WIDTH = 960;
+export const WITNESS_FRAME_HEIGHT = 540;
+export const WITNESS_FRAME_QUALITY = 60;
+export const WITNESS_APP_READY_MS = 120_000;
+export const WITNESS_JOURNEY_TIMEOUT_MS = 5 * 60_000;
+
 /** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
 export const SONAR_MCP_TIMEOUT_MS = 60_000;
 export const SONAR_TIMEOUT_MS = 15_000;

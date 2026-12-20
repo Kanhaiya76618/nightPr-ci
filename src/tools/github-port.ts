@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * The GitHub actions the crew may take (SPEC §8), each paired with the read it needs for check-before-act.
  * Merge to main, approve, request-changes, force-push and branch deletion have no method here, on purpose.
@@ -21,19 +23,38 @@ export interface GithubPort {
   /** Check-before-act for `postReview`: a review on this head SHA carrying the marker. */
   hasReview(prNumber: number, headSha: string, marker: string): Promise<boolean>;
   postReview(input: ReviewInput): Promise<void>;
+  /** Check-before-act for findings: every `<!-- nightcrawler:finding:<id> -->` already in the PR's reviews. */
+  reviewMarkers(prNumber: number): Promise<readonly string[]>;
   /** Check-before-act for the merge: is `sha` already an ancestor of `branch`? */
   isAncestor(sha: string, branch: string): Promise<boolean>;
   /** Merge a PR into night-integration only. Callers go through `courier.mergeIntoNightIntegration`. */
   mergeIntoNightIntegration(prNumber: number, headSha: string): Promise<void>;
 }
 
-/** A PR review. The event is the literal "COMMENT": approve and request-changes can't be written. */
+/** The only review event that exists in this code: approve and request-changes can't be written. */
+export const ReviewEventSchema = z.literal("COMMENT");
+export type ReviewEvent = z.infer<typeof ReviewEventSchema>;
+
+/** A PR review, checked at run time before it is sent (the type alone can be cast away). */
+export const ReviewInputSchema = z.strictObject({
+  prNumber: z.number().int().positive(),
+  headSha: z.string().regex(/^[0-9a-f]{40}$/),
+  event: ReviewEventSchema,
+  body: z.string(),
+  comments: z.array(z.strictObject({
+    path: z.string().min(1),
+    line: z.number().int().positive(),
+    side: z.literal("RIGHT").optional(),
+    body: z.string(),
+  })),
+});
+
 export interface ReviewInput {
   readonly prNumber: number;
   readonly headSha: string;
-  readonly event: "COMMENT";
+  readonly event: ReviewEvent;
   readonly body: string;
-  readonly comments: readonly { readonly path: string; readonly line: number; readonly body: string }[];
+  readonly comments: readonly { readonly path: string; readonly line: number; readonly side?: "RIGHT"; readonly body: string }[];
 }
 
 /** Hidden marker for idempotent comments: `<!-- nightcrawler:<caseId>:<action> -->`. */

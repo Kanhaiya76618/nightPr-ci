@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { findMarker, type GithubPort, type ReviewInput } from "./github-port.js";
+import { findingMarkersIn } from "../hunt/finding.js";
+import { findMarker, ReviewInputSchema, type GithubPort, type ReviewInput } from "./github-port.js";
 
 export type ReplayEffectKind = "pr" | "push" | "comment" | "label" | "issue" | "review" | "merge";
 
@@ -12,6 +13,8 @@ export interface ReplayEffect {
   /** What makes the effect unique: head branch, branch@sha, issue#marker, issue#label, marker, pr@sha#marker. */
   readonly key: string;
   readonly number?: number;
+  /** Finding markers a review carried (check-before-act for findings). */
+  readonly markers?: readonly string[];
 }
 
 export interface ReplayGithubOptions {
@@ -85,7 +88,13 @@ export class ReplayGithub implements GithubPort {
   }
 
   async postReview(input: ReviewInput): Promise<void> {
-    await this.record({ kind: "review", key: `${input.prNumber}@${input.headSha}#${findMarker(input.body) ?? input.body}` });
+    const valid = ReviewInputSchema.parse(input);
+    const markers = [valid.body, ...valid.comments.map((c) => c.body)].flatMap(findingMarkersIn);
+    await this.record({ kind: "review", key: `${valid.prNumber}@${valid.headSha}#${findMarker(valid.body) ?? valid.body}`, ...(markers.length === 0 ? {} : { markers }) });
+  }
+
+  async reviewMarkers(prNumber: number): Promise<readonly string[]> {
+    return this.effects().filter((e) => e.kind === "review" && e.key.startsWith(`${prNumber}@`)).flatMap((e) => e.markers ?? []);
   }
 
   async isAncestor(sha: string, branch: string): Promise<boolean> {

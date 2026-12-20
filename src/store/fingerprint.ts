@@ -158,8 +158,43 @@ function normalizePath(file: string): string {
   return file.replace(/\\/g, "/").replace(/:\[?\d+(,\d+)?\]?$/, "").replace(/^\.\//, "");
 }
 
+/**
+ * Squeeze whitespace and replace literals (quoted strings and numbers) with placeholders, so the same bug keeps
+ * its fingerprint when a line moves or a constant changes. One linear pass, no regex backtracking.
+ */
 function normalizeSnippet(snippet: string): string {
-  return snippet.replace(/\s+/g, " ").trim();
+  let out = "";
+  let i = 0;
+  while (i < snippet.length) {
+    const c = snippet.charAt(i);
+    if (c === "\"" || c === "'") {
+      i = skipQuoted(snippet, i);
+      out += "S";
+    } else if (c >= "0" && c <= "9" && !isWordChar(out.charAt(out.length - 1))) {
+      while (i < snippet.length && /[\w.]/.test(snippet.charAt(i))) {
+        i++;
+      }
+      out += "#";
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function isWordChar(c: string): boolean {
+  return c !== "" && /\w/.test(c);
+}
+
+/** Index just past the quoted literal that starts at `start` (an unclosed quote runs to the end). */
+function skipQuoted(text: string, start: number): number {
+  const quote = text.charAt(start);
+  let i = start + 1;
+  while (i < text.length && text.charAt(i) !== quote) {
+    i += text.charAt(i) === "\\" ? 2 : 1;
+  }
+  return Math.min(i + 1, text.length);
 }
 
 function str(fields: Readonly<Record<string, unknown>>, key: string): string {
