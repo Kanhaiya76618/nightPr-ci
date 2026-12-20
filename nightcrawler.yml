@@ -14,9 +14,11 @@ workspaces:
       githubToken: NC_PETCLINIC_GITHUB_TOKEN
       sonarToken: NC_PETCLINIC_SONAR_TOKEN
       modelKey: NC_PETCLINIC_MODEL_KEY
+    # AIML API (OpenAI-compatible); OPENAI_BASE_URL in .env points the openai: route at it.
+    models: { detective: "openai:google/gemini-3.5-flash-lite" }
     budgets:
-      perCase: { steps: 30, usd: 1.0 }
-      perNight: { usd: 8.0 }
+      perCase: { steps: 30, usd: 0.25 }
+      perNight: { usd: 2.0 }
     schedule: { cadence: daily, at: "23:00", tz: Asia/Kolkata }
     deliver:
       autoMergeTo: night-integration
