@@ -41,9 +41,20 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 | Read-only Fastify API over a SQLite read model (`state/nc.sqlite`), workspace from the token, SSE with `Last-Event-ID` | `src/api/`, `src/store/read-model.ts` | |
 | UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D | `ui/` | |
 
-The worker still runs recorded cases only: the live adapters (Docker, Tirion, git, OSV, gitleaks, SonarQube,
-GitHub reads) exist and are tested, but there is no live GitHub write client or nightly scheduling yet.
-Replay mode answers each port from `replays/` and never calls Docker, Tirion, git or the network.
+### M3.5 (live wiring)
+
+| Piece | Status | Where |
+|---|---|---|
+| Live GitHub client over REST with `fetch`: refuses any branch or base outside `nightcrawler/*` and `night-integration` and the target's default branch before a write, COMMENT-only reviews, retries 5xx and rate limits with backoff, re-checks a write that failed after it landed, ETags on GETs, token only in the header | works, tested against a recorded HTTP fake | `src/tools/github-live.ts` |
+| Case sources: red checks on `night-integration`, open PRs to review, open SonarQube issues outside tests; dedup by fingerprint; at most 50 new cases per workspace a night | works, tested | `src/schedule/sources.ts` |
+| Nightly schedule in each workspace's time zone (DST-aware), once per night across restarts, round-robin across workspaces | works, tested | `src/schedule/nightly.ts`, `src/schedule/live-tick.ts` |
+| Secrets from the environment or `.env` (own parser), fail fast naming the variable, classic tokens refused, values scrubbed from the night log | works, tested | `src/config/secrets.ts`, `src/live/startup.ts` |
+| `start --live`: secrets checked at start, scheduler polls and runs the schedule | works | `src/index.ts`, `src/schedule/scheduler.ts` |
+| `doctor`: Docker, tirion, git, gitleaks, secrets, OSV, GitHub token (reads the target, no admin, no workflow scope), SonarQube token | works, tested | `src/live/doctor.ts` |
+| Live case ports (Docker reproducer, Tirion in a case worktree, live Screen input) inside the worker | **not yet**: a live case is parked in Needs you | `src/worker/worker.ts` |
+
+Recorded cases always replay, also under `--live`: replay mode answers each port from `replays/` and never
+calls Docker, Tirion, git or the network.
 
 The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and public workspaces from
 `NC_PUBLIC_WORKSPACES`. Build the UI with `npm run build:ui`; the API serves `ui/dist`.
@@ -60,6 +71,8 @@ npm run build
 node dist/index.js start                                   # supervisor; Ctrl-C or `stop` ends it
 node dist/index.js run-now petclinic-team petclinic-night  # in another terminal: queue the recorded case
 node dist/index.js stop                                    # finish the current step and exit
+node dist/index.js doctor                                  # live mode: can each adapter be reached?
+node dist/index.js start --live                            # needs the secrets nightcrawler.yml names
 ```
 
 Configuration is [`nightcrawler.yml`](nightcrawler.yml), validated with Zod at start-up. Secrets are named
