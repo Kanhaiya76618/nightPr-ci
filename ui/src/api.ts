@@ -21,10 +21,20 @@ export interface CaseRow {
   readonly prNumber: number | null;
   readonly resumed: boolean;
   readonly updatedAt: string;
-  /** Not in the read model today; when present it names the case's repository. */
+  /** From the case's `case.meta` lines (absent until a worker leased the case). */
   readonly repo?: string;
-  /** Not in the read model today; when present it decides the case's filter tab. */
   readonly kind?: string;
+  /** `owner/name` on GitHub. */
+  readonly github?: string;
+  readonly ref?: string;
+  readonly sha?: string;
+  readonly subject?: string;
+  readonly pullRequest?: number;
+  readonly ciRunId?: number;
+  readonly ciRunUrl?: string;
+  readonly attempt?: number;
+  readonly maxAttempts?: number;
+  readonly model?: string;
 }
 
 export interface Narration extends CrewEvent {
@@ -68,6 +78,15 @@ export const api = {
   workspaces: () => get<{ workspaces: string[] }>("/api/workspaces").then((r) => r.workspaces),
   cases: (ws: string) => get<{ cases: CaseRow[] }>(`/api/ws/${encodeURIComponent(ws)}/cases`).then((r) => r.cases),
   case: (ws: string, id: string) => get<CaseDetail>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}`),
+  /** The case's saved failing test output (404 when the tests never failed). */
+  output: async (ws: string, id: string): Promise<string> => {
+    const path = `/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}/output`;
+    const res = await fetch(path, { headers: headers() });
+    if (!res.ok) {
+      throw new ApiError(path, res.status);
+    }
+    return res.text();
+  },
   /** Whether the crew's stop request is pending (`state/STOP`). */
   crew: () => get<{ stopping: boolean }>("/api/crew"),
   /** The case's saved Witness run (frames as URLs and actions), for replay. */

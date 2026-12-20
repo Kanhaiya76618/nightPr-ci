@@ -205,8 +205,9 @@ function View(p: ViewProps) {
         ? <EmptyState text={NO_CASES} action={{ href: `#/${encodeURIComponent(p.ws)}/console`, label: "Watch the live console" }} />
         : (
           <CaseView
-            ws={p.ws} id={p.caseId} tick={tick} lines={lines} reducedMotion={p.reducedMotion} glimHidden={p.glimHidden} asleep={p.asleep}
-            {...(p.route.stage === undefined ? {} : { stage: p.route.stage })}
+            ws={p.ws} id={p.caseId} tick={tick} lines={lines} reducedMotion={p.reducedMotion} asleep={p.asleep}
+            {...(p.route.stage === undefined ? {} : { stage: p.route.stage })} {...(p.route.step === undefined ? {} : { step: p.route.step })}
+            {...(p.route.line === undefined ? {} : { line: p.route.line })}
           />
         );
   }

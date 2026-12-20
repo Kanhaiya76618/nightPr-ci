@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { currentStageIndex, glimBubble, glimPose } from "../src/guide/glim-pose.js";
-import { RunTimeline } from "../src/case/RunTimeline.js";
+import { StageGraph } from "../src/case/StageGraph.js";
+import { GlimContext } from "../src/guide/glim-context.js";
 
 const STAGES = ["trigger", "screen", "reproduce", "investigate", "change", "verify", "deliver"];
 const at = (statuses: readonly string[]) => STAGES.map((stage, i) => ({ stage, status: statuses[i] ?? "pending", why: "" }));
@@ -34,10 +35,11 @@ describe("where Glim stands", () => {
     expect(glimPose(["done", "done", "running"], 1, true)).toEqual({ at: 2, from: 2, hop: false, action: "stand", motion: false });
   });
 
-  it("is drawn on the current node of the run timeline, and moves with it", () => {
-    const render = (statuses: readonly string[], previous?: number) => renderToStaticMarkup(createElement(RunTimeline, {
-      stages: at(statuses), selected: "trigger", onSelect: () => undefined, reducedMotion: false, previousAt: previous, bubble: undefined, onBubble: () => undefined,
-    }));
+  it("is drawn on the current box of the stage graph, and moves with it", () => {
+    const graph = (statuses: readonly string[], previous?: number) => createElement(StageGraph, {
+      stages: at(statuses), selected: "trigger", hrefFor: (s: string) => `#/ws/case/c/${s}`, reducedMotion: false, previousAt: previous,
+    });
+    const render = (statuses: readonly string[], previous?: number) => renderToStaticMarkup(graph(statuses, previous));
     const before = render(["done", "running"]);
     expect(before).toContain('style="--glim-at:1;--glim-from:1;--glim-n:7"');
     expect(before).toMatch(/class="glim glim-stand"/);
@@ -45,6 +47,10 @@ describe("where Glim stands", () => {
     expect(after).toContain('style="--glim-at:2;--glim-from:1;--glim-n:7"');
     expect(after).toMatch(/class="glim glim-stand glim-hop"/);
     expect(after).toContain('aria-label="Glim is at Reproduce"');
+    expect(after).not.toContain("legend");
+    const hidden = renderToStaticMarkup(createElement(GlimContext.Provider, { value: { hidden: true } }, graph(["done", "running"])));
+    expect(hidden).not.toContain("glim-svg");
+    expect(hidden).toContain("graph-box");
   });
 });
 

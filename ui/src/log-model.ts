@@ -198,28 +198,41 @@ function withoutRepo(what: string): string {
   return on > 0 && what.slice(on + 4).includes("/") ? what.slice(0, on) : what;
 }
 
-/** One short line per Watchman check: "no night-integration branch, checking every 5 min". */
+const sentence = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+
+/** "Opened a case for a red CI run on night-integration" from the title the Watchman wrote. */
+function openedCase(title: string): string {
+  const ci = "CI red on ";
+  if (title.startsWith(ci)) {
+    const colon = title.indexOf(":");
+    return `Opened a case for a red CI run on ${title.slice(ci.length, colon < 0 ? undefined : colon)}`;
+  }
+  const pr = /^Review PR #(\d+)/.exec(title);
+  return pr === null ? `Opened a case: ${title}` : `Opened a case to review PR #${pr[1] ?? ""}`;
+}
+
+/** One plain sentence per Watchman check: "No night-integration branch; checking every 5 min". */
 function shortWatch(l: LogLine): string {
   const { where, what } = parts(l.detail);
   switch (l.event) {
     case "case.enqueued":
-      return `case opened: ${l.detail}`;
+      return openedCase(l.detail);
     case "case.deduped":
-      return `already has a case: ${l.detail}`;
+      return `Already working on it: ${l.detail}`;
     case "source.missing": {
       const every = after(l.detail, "every ");
-      return `${withoutRepo(what)}${every === undefined ? "" : `, checking every ${every}`}`;
+      return `${sentence(withoutRepo(what))}${every === undefined ? "" : `; checking every ${every}`}`;
     }
     case "poll.failed": {
       const next = after(l.detail, "next try in ");
-      return `${where} check failed${next === undefined ? "" : `, next try in ${next}`}`;
+      return `Couldn't check ${where}${next === undefined ? "" : `; trying again in ${next}`}`;
     }
     case "poll.rate_limited": {
       const at = after(l.detail, "next poll at ");
-      return `${where} rate-limited${at === undefined ? "" : `, next poll at ${at.slice(11, 16)}`}`;
+      return `GitHub asked us to slow down on ${where}${at === undefined ? "" : `; next check at ${at.slice(11, 16)}`}`;
     }
     default:
-      return l.detail.length > WATCH_LINE_MAX ? `${l.detail.slice(0, WATCH_LINE_MAX - 1)}…` : l.detail;
+      return sentence(l.detail.length > WATCH_LINE_MAX ? `${l.detail.slice(0, WATCH_LINE_MAX - 1)}…` : l.detail);
   }
 }
 

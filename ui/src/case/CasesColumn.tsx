@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { CaseRow } from "../api.js";
 import { caseGroup, repoWatch, type CaseGroup, type LogLine } from "../log-model.js";
 import { href } from "../route.js";
-import { Status } from "../status.js";
+import { StatusIcon } from "./CaseScreen.js";
 import { EmptyState, NO_CASES, Skeleton } from "../ui/EmptyState.js";
 
 type Filter = "all" | Exclude<CaseGroup, "other">;
@@ -22,8 +22,7 @@ export function CaseCards({ ws, cases, selected }: { readonly ws: string; readon
       {cases.map((c) => (
         <li key={c.caseId}>
           <a className="case-item" href={href.case(ws, c.caseId)} aria-current={c.caseId === selected ? "page" : undefined}>
-            <Status status={c.status} />
-            <span className="case-item-title">{c.title}</span>
+            <span className="case-item-title"><StatusIcon status={c.status} /> {c.title}</span>
             <time className="muted num" dateTime={c.updatedAt}>{c.night} {time(c.updatedAt)}</time>
           </a>
         </li>
@@ -32,26 +31,26 @@ export function CaseCards({ ws, cases, selected }: { readonly ws: string; readon
   );
 }
 
-export function RepoWatch({ lines }: { readonly lines: readonly LogLine[] }) {
+/** What the Watchman checked and decided, one plain sentence each; collapsed by default. */
+export function Activity({ lines }: { readonly lines: readonly LogLine[] }) {
   const watch = repoWatch(lines);
   return (
-    <section className="repo-watch" aria-labelledby="repo-watch-title">
-      <h2 id="repo-watch-title" className="col-title">Repo watch</h2>
+    <details className="activity">
+      <summary className="col-title">Activity</summary>
       {watch.length === 0 ? <p className="muted">Nothing checked since this page opened.</p> : (
         <ol className="watch">
           {watch.map((w) => (
             <li key={w.text}>
-              <time className="num">{time(w.ts)}</time> {w.text}
-              {w.count > 1 ? <span className="watch-count num" aria-label={`${w.count} times`}> ×{w.count}</span> : null}
+              <time className="watch-time num">{time(w.ts)}</time> {w.count > 1 ? `${w.text} (${w.count} times)` : w.text}
             </li>
           ))}
         </ol>
       )}
-    </section>
+    </details>
   );
 }
 
-/** The left column: filter tabs, case cards, the Needs you link and the Repo watch log. */
+/** The left column: filter tabs, case cards, the Needs you link and the Activity log. */
 export function CasesColumn({ ws, cases, lines, selected }: { readonly ws: string; readonly cases: readonly CaseRow[] | undefined; readonly lines: readonly LogLine[]; readonly selected?: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown = (cases ?? []).filter((c) => filter === "all" || caseGroup(c) === filter);
@@ -66,7 +65,7 @@ export function CasesColumn({ ws, cases, lines, selected }: { readonly ws: strin
         <span aria-hidden="true">!</span> Needs you ({needs.length})
       </a>
       {cases === undefined ? <Skeleton rows={4} /> : <CaseCards ws={ws} cases={shown} {...(selected === undefined ? {} : { selected })} />}
-      <RepoWatch lines={lines} />
+      <Activity lines={lines} />
     </nav>
   );
 }

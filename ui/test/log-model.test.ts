@@ -4,7 +4,6 @@ import {
   type LogLine,
 } from "../src/log-model.js";
 import { href, parseRoute } from "../src/route.js";
-import { howItStarted, whereNow } from "../src/case/CaseView.js";
 
 const WS = "petclinic-team";
 let n = 0;
@@ -82,22 +81,7 @@ describe("routes", () => {
   });
 });
 
-describe("case card words", () => {
-  const stages = (statuses: readonly string[]) => ["trigger", "screen", "reproduce"].map((stage, i) => ({ stage, status: statuses[i] ?? "pending", why: "" }));
-  it("says where the case is now", () => {
-    expect(whereNow({ status: "running", stages: stages(["done", "done", "running"]) })).toBe("Working on it now, at the Reproduce stage");
-    expect(whereNow({ status: "needs_person", stages: stages(["done", "needs_person"]) })).toBe("Waiting for you, at the Screen stage");
-    expect(whereNow({ status: "failed", stages: stages(["failed"]) })).toBe("Stopped at the Trigger stage");
-    expect(whereNow({ status: "pending", stages: stages([]) })).toBe("Waiting in the night queue");
-  });
-
-  it("says how it started", () => {
-    expect(howItStarted({ title: "CI red on night-integration: A", narration: [] })).toBe("Picked up on its own, from the failed CI run");
-    expect(howItStarted({ title: "Review PR #4: x", narration: [] })).toBe("Picked up on its own, from a pull request to review");
-    const n = { ts: "", agent: "Watchman", caseId: "c", event: "narrate", why: "run-now request; ..." };
-    expect(howItStarted({ title: "x", narration: [n] })).toBe("Started by a person, with a run-now request");
-  });
-
+describe("case groups and Activity", () => {
   it("groups cases for the filter tabs by kind, else by the title the crew wrote", () => {
     expect(caseGroup({ kind: "repo_bug", title: "x" })).toBe("hunt");
     expect(caseGroup({ kind: "sonar_issue", title: "x" })).toBe("other");
@@ -114,7 +98,7 @@ describe("case card words", () => {
       line("narrate", { agent: "Watchman", what: "Queued" }),
       line("step.finished", { agent: "Reproducer", detail: "x" }),
     ];
-    expect(repoWatch(lines).map((w) => w.text)).toEqual(["no project", "case opened: CI red on night-integration: T"]);
+    expect(repoWatch(lines).map((w) => w.text)).toEqual(["No project", "Opened a case for a red CI run on night-integration"]);
   });
 
   it("never shows raw JSON lines in Repo watch", () => {
@@ -124,7 +108,7 @@ describe("case card words", () => {
       line("control.rejected", { agent: "Watchman", caseId: null, detail: '{"type":"run-now"}' }),
       line("case.enqueued", { agent: "Watchman", detail: "CI red on night-integration: T" }),
     ];
-    expect(repoWatch(lines).map((w) => w.text)).toEqual(["case opened: CI red on night-integration: T"]);
+    expect(repoWatch(lines).map((w) => w.text)).toEqual(["Opened a case for a red CI run on night-integration"]);
   });
 
   it("shortens Repo watch lines and collapses repeats into one line with a count", () => {
@@ -135,8 +119,8 @@ describe("case card words", () => {
     const lines = [missing(), missing(), line("case.enqueued", { agent: "Watchman", detail: "CI red" }), missing(), missing()];
     const watch = repoWatch(lines);
     expect(watch.map((w) => [w.text, w.count])).toEqual([
-      ["no night-integration branch, checking every 5 min", 4],
-      ["case opened: CI red", 1],
+      ["No night-integration branch; checking every 5 min", 4],
+      ["Opened a case: CI red", 1],
     ]);
     expect(watch[0]?.ts).toBe(lines[4]?.ts);
     const many = Array.from({ length: 30 }, (_, i) => line("cases.deferred", { agent: "Watchman", caseId: null, detail: `deferred ${i}` }));
