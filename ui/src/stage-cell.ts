@@ -7,16 +7,21 @@ export type StageStatus = "done" | "running" | "needs_person" | "failed" | "skip
 export interface StatusMeta {
   readonly icon: string;
   readonly label: string;
+  /** The longer wording the run timeline's legend uses. */
+  readonly legend: string;
 }
 
 export const STATUS_META: Readonly<Record<StageStatus, StatusMeta>> = {
-  done: { icon: "✓", label: "Success" },
-  running: { icon: "●", label: "Running" },
-  needs_person: { icon: "!", label: "Needs you" },
-  failed: { icon: "✕", label: "Failed" },
-  skipped: { icon: "–", label: "Skipped" },
-  pending: { icon: "○", label: "Not run" },
+  done: { icon: "✓", label: "Done", legend: "Done" },
+  running: { icon: "●", label: "Working now", legend: "Working now" },
+  needs_person: { icon: "!", label: "Needs you", legend: "Needs you" },
+  failed: { icon: "✕", label: "Stopped or failed", legend: "Stopped or failed" },
+  skipped: { icon: "–", label: "Not needed", legend: "Not needed for this case" },
+  pending: { icon: "○", label: "Not run yet", legend: "Not run yet" },
 };
+
+/** The legend under the run timeline (not run yet is shown dimmed, not listed). */
+export const LEGEND_ORDER: readonly StageStatus[] = ["done", "running", "needs_person", "failed", "skipped"];
 
 /** A status from the read model; anything unknown counts as not run (never as success). */
 export function toStatus(status: string): StageStatus {
@@ -65,6 +70,7 @@ export function stageCell(stage: string, status: string, durationMs?: number): S
     className: `cell cell-${s}`,
     icon: meta.icon,
     label: meta.label,
+    legend: meta.legend,
     duration,
     pulse: s === "running",
     title: `${titleCase(stage)}: ${meta.label}${duration === "—" ? "" : `, ${duration}`}`,
