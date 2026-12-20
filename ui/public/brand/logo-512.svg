@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="512" height="512" role="img" aria-label="NightCrawler">
+  <title>NightCrawler</title>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7" fill="#242424" stroke="#3a3a3a" stroke-width="0.25"/>
+  <g transform="rotate(-6 16 15)">
+    <rect x="15.4" y="4.6" width="1.2" height="4" fill="#6a6a6a"/>
+    <circle cx="16" cy="4.2" r="3" fill="#f5c84c" fill-opacity="0.25"/>
+    <circle cx="16" cy="4.2" r="1.6" fill="#f5c84c"/>
+    <rect x="8" y="8.5" width="16" height="13" rx="2.5" fill="#4a4a4a" stroke="#6a6a6a" stroke-width="0.8"/>
+    <rect x="9.5" y="11" width="13" height="5.5" rx="1.5" fill="#0b0b0b"/>
+    <rect x="11.5" y="12.5" width="2.5" height="2.5" fill="#f5c84c"/>
+    <rect x="18" y="12.5" width="2.5" height="2.5" fill="#f5c84c"/>
+  </g>
+  <rect x="8" y="25.5" width="16" height="1" fill="#3a3a3a"/>
+  <circle cx="10" cy="26" r="1.5" fill="#3fb950"/>
+  <circle cx="16" cy="26" r="1.5" fill="#3fb950"/>
+  <circle cx="22" cy="26" r="1.5" fill="#d29922"/>
+</svg>

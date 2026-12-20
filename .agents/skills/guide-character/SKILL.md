@@ -63,7 +63,7 @@ All colours come from `ui/src/tokens.css`; never a hex value in a component or a
 ## 3. The night desk (`ui/src/guide/GlimDesk.tsx`)
 
 Glim on a blocky chair at a desk: a laptop whose screen glows lantern yellow with scrolling code lines, a mug
-with steam, the logo's crescent as the desk lamp, a window, and a wall clock with the real local time. One
+with steam, a crescent desk lamp (the only moon left in the UI, with the one in the window), a window, and a wall clock with the real local time. One
 inline SVG (`viewBox 0 0 180 120`, under 10 KB), `role="img"` with a label that follows the mood.
 
 - **Mood** is `deskMood(crewState, now, localDate)` in `glim-pose.ts`; `crewStateOf` builds the state from
