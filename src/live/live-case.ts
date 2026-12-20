@@ -20,6 +20,8 @@ import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run
 import { runCommand, toolRows } from "./doctor.js";
 import { ensureWorktree, fetchPullHead, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
 import { livePorts, type SonarMcpRunner } from "./ports.js";
+import { huntWitnessPorts } from "./hunt-witness.js";
+import { dockerRun, type DockerRun } from "../witness/witness.js";
 import { liveScreenInput, liveSentinelPorts } from "./screen-input.js";
 
 /**
@@ -45,6 +47,8 @@ export interface LiveAdapters {
   readonly sonarMcpImage?: string;
   readonly tirionSettingsPath?: string;
   readonly tirionMcpConfig?: string;
+  /** The docker CLI for the Witness (unset: the Witness gate does not run). */
+  readonly docker?: DockerRun;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -63,6 +67,7 @@ export function realAdapters(env: Env = process.env): LiveAdapters {
     tirion: runTirion,
     gitleaks: (mirror, base, head) => runGitleaks(mirror, base, head),
     sonarMcp: withSonarMcp,
+    docker: dockerRun,
     detective: (model, apiKey) => createProviderFromModel(model, { apiKey }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     ...(image === undefined ? {} : { sonarMcpImage: image }),
@@ -197,12 +202,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
       fetchImpl: adapters.fetchImpl,
     }),
     sandboxSpec: ready.sandboxSpec, testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion,
-    tirionOptions: {
-      sessionsFile: paths.subagentSessions(ws.id),
-      secretEnv: ws.secrets["modelKey"] === undefined ? [] : [ws.secrets["modelKey"]],
-      ...(adapters.tirionSettingsPath === undefined ? {} : { settingsPath: adapters.tirionSettingsPath }),
-      ...(adapters.tirionMcpConfig === undefined ? {} : { mcpConfigFile: adapters.tirionMcpConfig }),
-    },
+    tirionOptions: tirionOptionsOf(paths, ws, adapters),
     ...(repo.sonar === undefined || sonarToken === undefined || sonarToken === "" ? {} : {
       sonar: {
         token: sonarToken, organization: repo.sonar.organization, projectKey: repo.sonar.projectKey, mcp: adapters.sonarMcp,
@@ -213,7 +213,22 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     recallLessons: (query) => recallLessons(openLessonStore(paths, ws.id, repo.name), query),
     commitMessage: `fix: ${payload.title} (NightCrawler case ${payload.caseId})`,
   });
-  return { github, ports, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
+  const extra = huntWitnessPorts({
+    payload, paths, log: deps.log, ws, repo, worktree, caseDir, mirror, headSha: range.headSha, sandboxSpec: ready.sandboxSpec,
+    testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion, tirionOptions: tirionOptionsOf(paths, ws, adapters),
+    policy: guardPolicy(repo), fetchImpl: adapters.fetchImpl, ...(sonarToken === undefined ? {} : { sonarToken }),
+    recall: ports.recallLessons ?? (async () => []), ...(adapters.docker === undefined ? {} : { docker: adapters.docker }),
+  });
+  return { github, ports: { ...ports, ...extra }, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
+}
+
+function tirionOptionsOf(paths: Paths, ws: WorkspaceConfig, adapters: LiveAdapters): Omit<FixerRunOptions, "worktree" | "caseDir" | "task"> {
+  return {
+    sessionsFile: paths.subagentSessions(ws.id),
+    secretEnv: ws.secrets["modelKey"] === undefined ? [] : [ws.secrets["modelKey"]],
+    ...(adapters.tirionSettingsPath === undefined ? {} : { settingsPath: adapters.tirionSettingsPath }),
+    ...(adapters.tirionMcpConfig === undefined ? {} : { mcpConfigFile: adapters.tirionMcpConfig }),
+  };
 }
 
 /**

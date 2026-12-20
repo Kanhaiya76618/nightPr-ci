@@ -1,5 +1,6 @@
 import type { JsonObject } from "@future-agi/omega-core";
-import { commentStep, labelStep, mergeStep } from "../courier/actions.js";
+import { commentStep, labelStep, mergeStep, postFindingsStep } from "../courier/actions.js";
+import { parseFindings } from "../hunt/review.js";
 import { DEFAULT_MAX_DIFF_LINES } from "../guard/rules.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
 import type { CaseContext } from "./context.js";
@@ -26,11 +27,27 @@ export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonOb
   const prNumber = optNumber(args["prNumber"]) ?? 0;
   const promotion = optString(args["promotion"]) ?? "";
   const merge = prNumber > 0 && promotion === "promote" && args["cloudGatePassed"] === true;
-  const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber, args, merge) : [];
+  const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber, args, merge) : reviewSteps(ctx, args);
   const epoch = await runStageEpoch(ctx, "deliver", [...steps, { id: "report-entry", kind: "compute", run: () => ({ prNumber, promotion }) }]);
-  const why = deliverWhy(args, prNumber, merge);
+  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args) : deliverWhy(args, prNumber, merge);
   narrate(ctx, "deliver", "Case written to the morning report", why, "report-entry");
   return output("deliver", merge || prNumber === 0 ? "done" : "needs_person", why, epoch, { prNumber, merged: merge });
+}
+
+/** The Hunter's COMMENT-only review on the PR a `pr_review` case is about (nothing when there are no findings). */
+function reviewSteps(ctx: CaseContext, args: StageArgs): StageStep[] {
+  const target = ctx.payload.target;
+  const findings = parseFindings(optString(args["findings"]));
+  if (verdictOf(args) === "quarantine" || target?.prNumber === undefined || target.sha === undefined || findings.length === 0) {
+    return [];
+  }
+  return [postFindingsStep({ github: ctx.github, caseId: ctx.payload.caseId }, target.prNumber, target.sha, findings)];
+}
+
+function reviewWhy(args: StageArgs): string {
+  const findings = parseFindings(optString(args["findings"]));
+  const confirmed = findings.filter((f) => f.status === "confirmed").length;
+  return `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`;
 }
 
 function deliverWhy(args: StageArgs, prNumber: number, merged: boolean): string {

@@ -11,7 +11,7 @@ import path from "node:path";
 
 /** The result of one Verify gate. */
 export interface GateResult {
-  readonly id: "guard" | "tests_x3" | "sonar_check" | "cloud_gate" | "eval";
+  readonly id: "guard" | "tests_x3" | "witness" | "sonar_check" | "cloud_gate" | "eval";
   readonly status: "passed" | "failed" | "skipped";
   readonly detail: string;
 }
@@ -27,6 +27,7 @@ export interface PromotionOutcome {
 const ORACLE: Readonly<Record<GateResult["id"], GroundTruthCheckInput["oracleKind"]>> = {
   guard: "static_analysis",
   tests_x3: "execution",
+  witness: "execution",
   sonar_check: "static_analysis",
   cloud_gate: "external",
   eval: "custom",

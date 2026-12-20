@@ -11,7 +11,8 @@ import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
 import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { auditDiffRecheck, narrate, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, narrate, optString, output, requireScreened, verdictOf, type StageArgs } from "./stage-util.js";
+import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
 
 interface Attempt {
   readonly gates: GateResult[];
@@ -63,6 +64,7 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
   const gates: GateResult[] = [
     { id: "guard", status: violations.length === 0 ? "passed" : "failed", detail: violations.length === 0 ? "diff within the rules" : violations.map((v) => v.rule).join(", ") },
     { id: "tests_x3", status: failedRuns.length === 0 ? "passed" : "failed", detail: `${runs.length - failedRuns.length} of ${runs.length} runs passed` },
+    ...(await witnessGate(ctx, args, n, changeSet.headSha)),
     { id: "sonar_check", status: sonar.status, detail: sonar.reason },
   ];
   const localFailed = gates.some((g) => g.status === "failed");
@@ -80,6 +82,31 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
   );
   const failed = gates.some((g) => g.status === "failed");
   return { gates, failed, feedback: feedbackOf(gates, ""), prNumber, headSha: changeSet.headSha };
+}
+
+/**
+ * Gate 3, Witness (web apps with a `witness:` block): each journey on the base commit and on the fix, each run a
+ * journaled activity. The gate passes when every journey passes on the fix; the base run is the "before" image.
+ */
+async function witnessGate(ctx: CaseContext, args: StageArgs, n: number, headSha: string): Promise<GateResult[]> {
+  const w = ctx.ports.witness;
+  if (w === undefined || w.journeys.length === 0) {
+    return [];
+  }
+  await requireScreened(ctx, "verify", args, "run_chromium");
+  const steps = w.journeys.flatMap((j) => [
+    witnessStep(() => w.run("before", j), "before", w.baseSha, j),
+    witnessStep(() => w.run("after", j), "after", headSha, j),
+  ]);
+  const epoch = await runStageEpoch(ctx, "verify", steps, { taskSuffix: `attempt-${n}`, epochId: "witness" });
+  const after = w.journeys.map((j) => JourneyResultSchema.parse(epoch.results[`witness-after-${j}`]));
+  const failed = after.filter((r) => !r.passed);
+  const detail = failed.length === 0
+    ? `${after.length} journey(s) pass in Chromium on the fix`
+    : failed.map((r) => `${r.journey}: ${r.error ?? "failed"}`).join("; ");
+  narrate(ctx, "verify", failed.length === 0 ? "Witness: the app works in Chromium" : "Witness: a journey fails on the fix", detail,
+    { type: "file", ref: `evidence/${(failed[0] ?? after[0])?.screenshot ?? ""}` });
+  return [{ id: "witness", status: failed.length === 0 ? "passed" : "failed", detail }];
 }
 
 function localSteps(ctx: CaseContext, retried: ChangeSet | undefined): StageStep[] {

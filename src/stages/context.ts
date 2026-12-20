@@ -8,6 +8,8 @@ import type { BisectCommit, CasePayload, ChangeSet, StageName, TestRun, TirionRe
 import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/types.js";
 import type { GithubPort } from "../tools/github-port.js";
 import type { Lesson } from "../memory/lessons.js";
+import type { Finding, Lead } from "../hunt/finding.js";
+import type { JourneyResult } from "../witness/witness.js";
 import type { SonarCheckResult } from "../verify/sonar-check.js";
 import type { CloudGateResult } from "../verify/sonar-cloud.js";
 
@@ -36,6 +38,17 @@ export interface CasePorts {
   readonly cloudGate: (prNumber: number, headSha: string) => Promise<CloudGateResult>;
   /** Historian lessons for a query (Omega memory, tenant-scoped). */
   readonly recallLessons?: (query: string) => Promise<readonly Lesson[]>;
+  /** Hunter (`pr_review` cases): leads, and proving one with a new failing test (proof-first). */
+  readonly hunt?: {
+    readonly leads: () => Promise<readonly Lead[]>;
+    readonly prove: (lead: Lead) => Promise<Finding>;
+  };
+  /** Witness (repos with a `witness:` block): Chromium journeys on the base commit and on the fix. */
+  readonly witness?: {
+    readonly journeys: readonly string[];
+    readonly baseSha: string;
+    readonly run: (label: "before" | "after", journey: string) => Promise<JourneyResult>;
+  };
 }
 
 /** Per-run flags set by Screen and read by the guard (rebuilt from the checkpoint on resume). */

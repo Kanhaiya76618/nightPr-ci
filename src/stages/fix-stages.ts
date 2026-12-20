@@ -6,6 +6,7 @@ import { caseBranch } from "../tools/github-port.js";
 import { buildFixTask } from "../tools/tirion.js";
 import { LessonSchema, learnedFrom, lessonsForPrompt, type Lesson } from "../memory/lessons.js";
 import type { CaseContext } from "./context.js";
+import { huntPr } from "./hunt-stage.js";
 import { runStageEpoch } from "./stage-epoch.js";
 import { auditDiffRecheck, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
 
@@ -56,7 +57,12 @@ export async function investigate(ctx: CaseContext, args: StageArgs): Promise<Js
  * re-checks it whatever Tirion said. A refused diff parks the case for a person instead of going on.
  */
 export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
-  const none = { headSha: "", diffLines: 0 };
+  // A PR under review gets the Hunter (proof tests) instead of a fix.
+  return !quarantined(args) && ctx.payload.kind === "pr_review" && ctx.ports.hunt !== undefined ? huntPr(ctx, args) : fix(ctx, args);
+}
+
+async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
+  const none = { headSha: "", diffLines: 0, findings: "" };
   if (quarantined(args) || REPORT_ONLY.has(ctx.payload.kind) || args["outcome"] === "flaky") {
     return output("change", "skipped", "not needed for this case", undefined, none);
   }

@@ -77,8 +77,11 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
     ? `could not reproduce: ${runs.length} of ${runs.length} runs passed`
     : `${failed} of ${runs.length} runs failed${c.outcome === "flaky" ? `; flaky: ${c.flakyTests.join(", ")}` : ""}`;
   narrate(ctx, "reproduce", `Reproduce: ${c.outcome}`, why, "reproduce/test-run-1");
+  // A PR under review goes on to the Hunter even when its tests pass; any other passing case is done.
+  const hunting = ctx.payload.kind === "pr_review" && ctx.ports.hunt !== undefined;
   return output("reproduce", "done", why, epoch, {
     outcome: c.outcome,
+    route: c.outcome === "passed" && !hunting ? "deliver" : "investigate",
     failingTests: [...c.failingTests],
     flakyTests: [...c.flakyTests],
     excerpt: ctx.ports.failingOutput,
