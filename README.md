@@ -51,7 +51,15 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 | Secrets from the environment or `.env` (own parser), fail fast naming the variable, classic tokens refused, values scrubbed from the night log | works, tested | `src/config/secrets.ts`, `src/live/startup.ts` |
 | `start --live`: secrets checked at start, scheduler polls and runs the schedule | works | `src/index.ts`, `src/schedule/scheduler.ts` |
 | `doctor`: Docker, tirion, git, gitleaks, secrets, OSV, GitHub token (reads the target, no admin, no workflow scope), SonarQube token | works, tested | `src/live/doctor.ts` |
-| Live case ports (Docker reproducer, Tirion in a case worktree, live Screen input) inside the worker | **not yet**: a live case is parked in Needs you | `src/worker/worker.ts` |
+| Live cases through the same workflow, checkpoints and journal as replay: Screen on a bare git mirror (branches and tags only) with author logins, signature checks and PR text from GitHub, gitleaks, OSV and registry publish times; the Docker reproducer (network none); the Detective on the workspace's model; Tirion headless (SPEC §6 flags) in a detached case worktree; the ChangeSet from git; the SonarQube MCP Server and the SonarQube Cloud PR gate; push and PRs through the live GitHub client | works, tested end to end with a fake for each adapter and real git (including a crash mid-Verify that resumes with no duplicate) | `src/live/` |
+| Parking in Needs you only for real blocks: a missing secret or setting, an adapter `doctor` reports down, or a Screen quarantine | works, tested | `src/live/live-case.ts` |
+| Night Bisect for live cases | **not yet**: there is no known green commit, so Investigate skips bisect | |
+
+Live settings: each workspace needs `models.detective` (an Omega `vendor:model` string; its key is
+`secrets.modelKey`) and each repo needs `sandbox` and `commands`. Optional environment variables:
+`NC_SONAR_MCP_IMAGE` (a pinned `sonarsource/sonarqube-mcp:<tag>`; without it the Sonar check is `skipped`,
+which never counts as passed), `NC_TIRION_SETTINGS_PATH` and `NC_TIRION_MCP_CONFIG` (Tirion's worker settings
+and MCP file). A red check on `night-integration` arrives as an `unknown` case, which is report-only.
 
 Recorded cases always replay, also under `--live`: replay mode answers each port from `replays/` and never
 calls Docker, Tirion, git or the network.
