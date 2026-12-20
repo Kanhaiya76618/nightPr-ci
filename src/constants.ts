@@ -68,6 +68,10 @@ export const MAX_NEW_CASES_PER_NIGHT = 50;
 export const REPO_POLL_MS = 10 * 60_000;
 /** doctor: how long each reachability check may take. */
 export const DOCTOR_COMMAND_TIMEOUT_MS = 10_000;
+/** Live cases: a git fetch or push to the target; a package registry lookup; the failing-output excerpt kept. */
+export const GIT_FETCH_TIMEOUT_MS = 5 * 60_000;
+export const REGISTRY_TIMEOUT_MS = 15_000;
+export const FAILING_OUTPUT_MAX_CHARS = 8_000;
 
 /** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
 export const SONAR_MCP_TIMEOUT_MS = 60_000;
