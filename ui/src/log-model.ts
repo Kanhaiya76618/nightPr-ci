@@ -144,13 +144,64 @@ export function crew(lines: readonly LogLine[]): readonly Executor[] {
   return [...byWorker.values()].sort((a, b) => a.worker.localeCompare(b.worker));
 }
 
-/** "2 executors · running" for the header. */
+/** "2 workers" for the top bar (busy or idle is shown next to it). */
 export function crewStatus(executors: readonly Executor[]): string {
   if (executors.length === 0) {
-    return "no executors seen yet";
+    return "no workers seen yet";
   }
-  const word = executors.length === 1 ? "executor" : "executors";
-  return `${executors.length} ${word} · ${executors.some((e) => e.busy) ? "running" : "idle"}`;
+  return `${executors.length} ${executors.length === 1 ? "worker" : "workers"}`;
+}
+
+export interface WatchLine {
+  readonly ts: string;
+  readonly text: string;
+}
+
+/** Most Repo watch lines shown. */
+export const REPO_WATCH_MAX = 20;
+
+/** What the Watchman checked and decided, newest first, one line each ("19:42 case opened: …"). */
+export function repoWatch(lines: readonly LogLine[]): readonly WatchLine[] {
+  const said = (l: LogLine): string => {
+    if (l.event === "case.enqueued") {
+      return `case opened: ${l.detail}`;
+    }
+    if (l.event === "case.deduped") {
+      return `already has a case: ${l.detail}`;
+    }
+    return l.event === "narrate" ? `${l.what ?? ""}` : l.detail;
+  };
+  return lines
+    .filter((l) => l.agent === "Watchman" && l.event !== "narrate" && (l.detail !== "" || l.what !== undefined))
+    .map((l) => ({ ts: l.ts, text: said(l) }))
+    .reverse()
+    .slice(0, REPO_WATCH_MAX);
+}
+
+export type CaseGroup = "ci" | "pr" | "hunt" | "other";
+
+const KIND_GROUP: Readonly<Record<string, CaseGroup>> = {
+  compile_error: "ci", test_failure: "ci", flaky_test: "ci", dependency_break: "ci", infra_error: "ci",
+  pr_review: "pr", repo_hunt: "hunt", repo_bug: "hunt",
+};
+
+export const GROUP_LABEL: Readonly<Record<CaseGroup, string>> = { ci: "CI failure", pr: "PR review", hunt: "Bug hunt", other: "Other" };
+
+/**
+ * The case's group for the filter tabs: its `kind` when the API sends one; otherwise the title, which the crew
+ * writes with a fixed prefix (src/schedule/sources.ts, src/hunt/repo-hunt.ts).
+ */
+export function caseGroup(c: { readonly kind?: string; readonly title: string }): CaseGroup {
+  if (c.kind !== undefined) {
+    return KIND_GROUP[c.kind] ?? "other";
+  }
+  if (c.title.startsWith("Review PR #")) {
+    return "pr";
+  }
+  if (c.title.startsWith("Bug in ") || c.title.toLowerCase().includes("bug hunt")) {
+    return "hunt";
+  }
+  return c.title.startsWith("Sonar ") ? "other" : "ci";
 }
 
 export interface QueuedCase {

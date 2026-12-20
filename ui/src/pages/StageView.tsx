@@ -1,0 +1,63 @@
+import { api, type CaseDetail, type CaseRow } from "../api.js";
+import { STAGE_NAMES } from "../guide/guideState.js";
+import { averageStageMs, caseFacts, stageDurations, type LogLine } from "../log-model.js";
+import { href } from "../route.js";
+import { formatDuration, titleCase } from "../stage-cell.js";
+import { EmptyState, Skeleton } from "../ui/EmptyState.js";
+import { StageCellView } from "../ui/StageCell.js";
+import { errorText, useLoad } from "../ui/useLoad.js";
+
+/** Most cases the Stage View loads in detail. */
+const STAGE_VIEW_ROWS = 15;
+
+export interface StageRow {
+  readonly caseId: string;
+  readonly title: string;
+  readonly night: string;
+  readonly stages: readonly { readonly stage: string; readonly status: string; readonly durationMs?: number }[];
+}
+
+export function StageGrid({ ws, rows, averages }: { readonly ws: string; readonly rows: readonly StageRow[]; readonly averages: Readonly<Record<string, number>> }) {
+  if (rows.length === 0) {
+    return <EmptyState text="No cases to show in the Stage View yet." action={{ href: href.console(ws), label: "Watch the live console" }} />;
+  }
+  return (
+    <div className="scroll-x">
+      <table className="grid stage-view">
+        <caption className="sr-only">Stage View: recent cases by stage, with durations</caption>
+        <thead>
+          <tr><th scope="col">Case</th>{STAGE_NAMES.map((s) => <th key={s} scope="col">{titleCase(s)}</th>)}</tr>
+          <tr className="averages">
+            <th scope="row">Average stage times</th>
+            {STAGE_NAMES.map((s) => <td key={s} className="num">{formatDuration(averages[s])}</td>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.caseId}>
+              <th scope="row"><a href={href.case(ws, r.caseId)}>{r.title}</a><div className="muted num">#{r.caseId} · {r.night}</div></th>
+              {r.stages.map((s) => <StageCellView key={s.stage} stage={s.stage} status={s.status} {...(s.durationMs === undefined ? {} : { durationMs: s.durationMs })} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function StageViewTab({ ws, cases, tick, lines }: { readonly ws: string; readonly cases: readonly CaseRow[]; readonly tick: number; readonly lines: readonly LogLine[] }) {
+  const recent = cases.slice(0, STAGE_VIEW_ROWS);
+  const { data, error } = useLoad(() => Promise.all(recent.map((c) => api.case(ws, c.caseId))), `${ws}:${tick}:${recent.map((c) => c.caseId).join(",")}`);
+  const facts = caseFacts(lines);
+  const now = Date.now();
+  const rows = (data ?? []).map((c: CaseDetail): StageRow => {
+    const d = stageDurations(facts.get(c.caseId), now);
+    return { caseId: c.caseId, title: c.title, night: c.night, stages: c.stages.map((s) => ({ stage: s.stage, status: s.status, ...(d[s.stage] === undefined ? {} : { durationMs: d[s.stage] }) })) };
+  });
+  return (
+    <section aria-label="Stage View">
+      {error === undefined ? null : <p className="alert" role="alert">Could not load the cases: {errorText(error)}</p>}
+      {data === undefined && error === undefined && recent.length > 0 ? <Skeleton rows={recent.length} /> : <StageGrid ws={ws} rows={rows} averages={averageStageMs([...facts.values()])} />}
+    </section>
+  );
+}

@@ -2,16 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EmptyState, Skeleton } from "../src/ui/EmptyState.js";
-import { JobTable } from "../src/pages/Dashboard.js";
-import { StageGrid } from "../src/pages/RepoPage.js";
+import { CaseCards } from "../src/case/CasesColumn.js";
+import { StageGrid } from "../src/pages/StageView.js";
 
 describe("empty states", () => {
-  it("say one sentence, with Glim pointing at the next action", () => {
+  it("say one plain sentence and what to do next", () => {
     const html = renderToStaticMarkup(createElement(EmptyState, { text: "No cases yet tonight.", action: { href: "#/ws/console", label: "Open the live console" } }));
-    expect(html).toMatch(/^<div class="empty" role="status">/);
-    expect(html).toContain('<svg class="glim-point" aria-hidden="true"');
-    expect(html).toContain("<p>No cases yet tonight.</p>");
-    expect(html).toContain('<a class="btn" href="#/ws/console">Open the live console</a>');
+    expect(html).toBe('<div class="empty" role="status"><p>No cases yet tonight.</p><a class="btn" href="#/ws/console">Open the live console</a></div>');
   });
 
   it("work without an action", () => {
@@ -26,11 +23,12 @@ describe("empty states", () => {
     expect(html.match(/class="skeleton-row"/g)).toHaveLength(3);
   });
 
-  it("replace an empty job table", () => {
-    const html = renderToStaticMarkup(createElement(JobTable, { ws: "petclinic-team", jobs: [] }));
+  it("replace an empty case list", () => {
+    const html = renderToStaticMarkup(createElement(CaseCards, { ws: "petclinic-team", cases: [] }));
     expect(html).toContain('class="empty"');
-    expect(html).toContain("No cases yet in petclinic-team.");
-    expect(html).not.toContain("<table");
+    expect(html).toContain("No cases here yet.");
+    expect(html).toContain('href="#/petclinic-team/console"');
+    expect(html).not.toContain("<ul");
   });
 
   it("replace an empty Stage View grid", () => {

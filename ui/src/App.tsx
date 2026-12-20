@@ -1,0 +1,187 @@
+import { useEffect, useReducer, useState } from "react";
+import { api, isAuthError, streamEvents, type CaseRow } from "./api.js";
+import { CaseView } from "./case/CaseView.js";
+import { CasesColumn } from "./case/CasesColumn.js";
+import { Tour } from "./guide/GuideTour.js";
+import { INITIAL_GUIDE_STATE, guideState } from "./guide/guideState.js";
+import { Tabs, TopBar, useGlimHidden, useReducedMotion, useTheme } from "./layout.js";
+import { crew, crewStatus, type LogLine } from "./log-model.js";
+import { LiveConsole } from "./pages/Console.js";
+import { ReportTab } from "./pages/Report.js";
+import { StageViewTab } from "./pages/StageView.js";
+import { TheatreTab } from "./pages/Theatre.js";
+import { parseRoute, type Route } from "./route.js";
+import { clearToken, getToken, setToken } from "./token.js";
+import { EmptyState, Skeleton } from "./ui/EmptyState.js";
+import { SignIn } from "./ui/SignIn.js";
+import { useLoad } from "./ui/useLoad.js";
+
+/** After this long with no event, Glim settles back to idle. */
+const IDLE_AFTER_MS = 8_000;
+/** Most night-log lines kept in the browser (oldest dropped). */
+const MAX_LINES = 5_000;
+/** Events that change what the read model shows: views reload on these only. */
+const RELOAD_PREFIXES = ["case.", "stage.", "narrate"];
+
+function useHash(): string {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = (): void => setHash(location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return hash;
+}
+
+type Auth = { readonly state: "checking" } | { readonly state: "signin"; readonly error?: string } | { readonly state: "ok"; readonly workspaces: readonly string[] };
+
+/** Which workspaces the token (or the public demo) can read; a refused or missing token means the sign-in card. */
+function useAuth(attempt: number): Auth {
+  const [auth, setAuth] = useState<Auth>({ state: "checking" });
+  useEffect(() => {
+    let live = true;
+    const hadToken = getToken() !== "";
+    api.workspaces().then(
+      (workspaces) => {
+        if (live) {
+          const empty = hadToken ? { state: "signin" as const, error: "That token can't read any workspace." } : { state: "signin" as const };
+          setAuth(workspaces.length > 0 ? { state: "ok", workspaces } : empty);
+        }
+      },
+      (error: unknown) => {
+        if (live) {
+          const refused = isAuthError(error);
+          setAuth({ state: "signin", ...(hadToken || !refused ? { error: refused ? "That token was refused." : `The API did not answer: ${String(error)}` } : {}) });
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  return auth;
+}
+
+interface NightLog {
+  readonly lines: readonly LogLine[];
+  readonly tick: number;
+  readonly connected: boolean;
+}
+
+/** The workspace's night log over SSE, feeding Glim, the console and the derived durations. */
+function useNightLog(ws: string, dispatch: (e: Parameters<typeof guideState>[1]) => void): NightLog {
+  const [lines, setLines] = useState<readonly LogLine[]>([]);
+  const [tick, setTick] = useState(0);
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    setLines([]);
+    if (ws === "") {
+      return undefined;
+    }
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const stop = streamEvents(ws, (e) => {
+      dispatch(e);
+      setConnected(true);
+      setLines((old) => [...old.slice(-(MAX_LINES - 1)), e]);
+      if (RELOAD_PREFIXES.some((p) => e.event.startsWith(p))) {
+        setTick((t) => t + 1);
+      }
+      clearTimeout(idle);
+      idle = setTimeout(() => dispatch({ event: "idle" }), IDLE_AFTER_MS);
+    }, () => {
+      setConnected(false);
+      dispatch({ event: "stream.lost" });
+    });
+    return () => {
+      clearTimeout(idle);
+      stop();
+    };
+  }, [ws]);
+  return { lines, tick, connected };
+}
+
+export function App() {
+  const route = parseRoute(useHash());
+  const [attempt, setAttempt] = useState(0);
+  const auth = useAuth(attempt);
+  if (auth.state === "checking") {
+    return <div className="signin-page"><Skeleton rows={3} /></div>;
+  }
+  if (auth.state === "signin") {
+    return <SignIn onSignIn={(token) => { setToken(token); setAttempt((a) => a + 1); }} {...(auth.error === undefined ? {} : { error: auth.error })} />;
+  }
+  return <Console route={route} workspaces={auth.workspaces} onSignOut={() => { clearToken(); setAttempt((a) => a + 1); }} />;
+}
+
+function Console({ route, workspaces, onSignOut }: { readonly route: Route; readonly workspaces: readonly string[]; readonly onSignOut: () => void }) {
+  const [theme, toggleTheme] = useTheme();
+  const [glimHidden, toggleGlim] = useGlimHidden();
+  const reducedMotion = useReducedMotion();
+  const [glim, dispatch] = useReducer(guideState, INITIAL_GUIDE_STATE);
+  const ws = route.ws !== undefined && workspaces.includes(route.ws) ? route.ws : workspaces[0] ?? "";
+  const log = useNightLog(ws, dispatch);
+  const { data: cases } = useLoad(() => api.cases(ws), `${ws}:${log.tick}`);
+  const executors = crew(log.lines);
+  const caseId = route.tab === "case" || route.tab === "theatre" ? route.id ?? cases?.[0]?.caseId : undefined;
+  const repos = [...new Set((cases ?? []).flatMap((c) => (c.repo === undefined ? [] : [c.repo])))];
+  return (
+    <div className="app">
+      <a className="skip-link" href="#main">Skip to content</a>
+      <TopBar
+        ws={ws} workspaces={workspaces} watching={repos.length > 0 ? repos.join(", ") : `all repos of ${ws}`}
+        crewStatus={crewStatus(executors)} busy={executors.some((e) => e.busy)}
+        theme={theme} onTheme={toggleTheme} glimHidden={glimHidden} onGlim={toggleGlim} onSignOut={onSignOut}
+      />
+      <div className="layout">
+        <CasesColumn ws={ws} cases={cases} lines={log.lines} {...(caseId === undefined ? {} : { selected: caseId })} />
+        <main id="main" className="main">
+          <Tabs route={route} ws={ws} {...(caseId === undefined ? {} : { caseId })} />
+          <View
+            route={route} ws={ws} workspaces={workspaces} cases={cases} caseId={caseId} log={log}
+            reducedMotion={reducedMotion} glimHidden={glimHidden} asleep={glim.mood === "asleep"}
+          />
+        </main>
+      </div>
+      <Tour />
+    </div>
+  );
+}
+
+interface ViewProps {
+  readonly route: Route;
+  readonly ws: string;
+  readonly workspaces: readonly string[];
+  readonly cases: readonly CaseRow[] | undefined;
+  readonly caseId: string | undefined;
+  readonly log: NightLog;
+  readonly reducedMotion: boolean;
+  readonly glimHidden: boolean;
+  readonly asleep: boolean;
+}
+
+function View(p: ViewProps) {
+  const { lines, tick } = p.log;
+  if (p.route.tab === "console") {
+    return <LiveConsole ws={p.ws} workspaces={p.workspaces} lines={lines} connected={p.log.connected} />;
+  }
+  if (p.cases === undefined) {
+    return <Skeleton rows={6} />;
+  }
+  switch (p.route.tab) {
+    case "stages":
+      return <StageViewTab ws={p.ws} cases={p.cases} tick={tick} lines={lines} />;
+    case "report":
+      return <ReportTab ws={p.ws} cases={p.cases} {...(p.route.id === undefined ? {} : { night: p.route.id })} />;
+    case "theatre":
+      return <TheatreTab ws={p.ws} id={p.caseId} tick={tick} />;
+    default:
+      return p.caseId === undefined
+        ? <EmptyState text={`No cases yet in ${p.ws}.`} action={{ href: `#/${encodeURIComponent(p.ws)}/console`, label: "Watch the live console" }} />
+        : (
+          <CaseView
+            ws={p.ws} id={p.caseId} tick={tick} lines={lines} reducedMotion={p.reducedMotion} glimHidden={p.glimHidden} asleep={p.asleep}
+            {...(p.route.stage === undefined ? {} : { stage: p.route.stage })}
+          />
+        );
+  }
+}

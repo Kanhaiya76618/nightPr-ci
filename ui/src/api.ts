@@ -13,8 +13,10 @@ export interface CaseRow {
   readonly prNumber: number | null;
   readonly resumed: boolean;
   readonly updatedAt: string;
-  /** Not in the read model today; when present it names the case's job. */
+  /** Not in the read model today; when present it names the case's repository. */
   readonly repo?: string;
+  /** Not in the read model today; when present it decides the case's filter tab. */
+  readonly kind?: string;
 }
 
 export interface Narration extends CrewEvent {

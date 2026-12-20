@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  averageStageMs, caseFacts, crew, crewStatus, culprits, flakyTests, nightQueue, resumeBanner, stageDurations, tookMs, weather, type LogLine,
+  averageStageMs, caseFacts, caseGroup, crew, crewStatus, culprits, flakyTests, nightQueue, repoWatch, resumeBanner, stageDurations, tookMs, weather,
+  type LogLine,
 } from "../src/log-model.js";
-import { breadcrumb, href, parseRoute } from "../src/route.js";
-import { resultHeadline } from "../src/pages/case-panels.js";
+import { href, parseRoute } from "../src/route.js";
+import { howItStarted, whereNow } from "../src/case/CaseView.js";
 
 const WS = "petclinic-team";
 let n = 0;
@@ -45,9 +46,9 @@ describe("facts from the night log", () => {
       line("case.completed", { caseId: "b", agent: "worker" }),
     ];
     expect(crew(lines)).toEqual([{ worker: "w1", busy: true, ws: WS, caseId: "a" }, { worker: "w2", busy: false }]);
-    expect(crewStatus(crew(lines))).toBe("2 executors · running");
-    expect(crewStatus([{ worker: "w", busy: false }])).toBe("1 executor · idle");
-    expect(crewStatus([])).toBe("no executors seen yet");
+    expect(crewStatus(crew(lines))).toBe("2 workers");
+    expect(crewStatus([{ worker: "w", busy: false }])).toBe("1 worker");
+    expect(crewStatus([])).toBe("no workers seen yet");
     expect(nightQueue(lines)).toEqual([{ ws: WS, caseId: "c", title: "C", position: 1 }]);
   });
 
@@ -68,23 +69,51 @@ describe("facts from the night log", () => {
   });
 });
 
-describe("routes and breadcrumb", () => {
-  it("parses each page and builds Dashboard › workspace › repo › #case", () => {
-    expect(parseRoute("#/petclinic-team/case/3523ccf763b4/sonar")).toEqual({ ws: WS, page: "case", id: "3523ccf763b4", section: "sonar" });
-    expect(parseRoute("#/petclinic-team/all/flaky")).toEqual({ ws: WS, page: "repo", section: "flaky" });
-    expect(parseRoute("")).toEqual({ page: "dashboard" });
-    expect(parseRoute("#/%E0%A4%A/console")).toEqual({ page: "console" });
-    expect(breadcrumb({ ws: WS, page: "case", id: "3523ccf763b4" }).map((c) => c.label)).toEqual(["Dashboard", WS, "all repos", "#3523ccf763b4"]);
-    expect(href.case(WS, "x", "console")).toBe("#/petclinic-team/case/x/console");
+describe("routes", () => {
+  it("parses each tab, and the case's selected stage", () => {
+    expect(parseRoute("#/petclinic-team/case/3523ccf763b4/reproduce")).toEqual({ ws: WS, tab: "case", id: "3523ccf763b4", stage: "reproduce" });
+    expect(parseRoute("#/petclinic-team/theatre/3523ccf763b4")).toEqual({ ws: WS, tab: "theatre", id: "3523ccf763b4" });
+    expect(parseRoute("#/petclinic-team/report/2026-12-20")).toEqual({ ws: WS, tab: "report", id: "2026-12-20" });
+    expect(parseRoute("")).toEqual({ tab: "case" });
+    expect(parseRoute("#/%E0%A4%A/console")).toEqual({ tab: "console" });
+    expect(parseRoute("#/petclinic-team/nope")).toEqual({ ws: WS, tab: "case" });
+    expect(href.case(WS, "x", "verify")).toBe("#/petclinic-team/case/x/verify");
+    expect(href.theatre(WS)).toBe("#/petclinic-team/theatre");
   });
 });
 
-describe("result headline", () => {
-  const stages = (over: Record<string, { status: string; why: string }>) =>
-    ["trigger", "screen", "reproduce"].map((stage) => ({ stage, status: "done", why: "", ...over[stage] }));
-  it("leads with a stuck stage, else what Reproduce found", () => {
-    expect(resultHeadline({ status: "running", stages: stages({ reproduce: { status: "done", why: "3 of 3 runs failed" } }) }).text).toBe("Reproduced: 3 of 3 runs failed");
-    expect(resultHeadline({ status: "failed", stages: stages({ screen: { status: "failed", why: "quarantined" } }) })).toEqual({ text: "Failed at Screen: quarantined", status: "failed" });
-    expect(resultHeadline({ status: "pending", stages: stages({}) }).text).toBe("Waiting for the first stage to report.");
+describe("case card words", () => {
+  const stages = (statuses: readonly string[]) => ["trigger", "screen", "reproduce"].map((stage, i) => ({ stage, status: statuses[i] ?? "pending", why: "" }));
+  it("says where the case is now", () => {
+    expect(whereNow({ status: "running", stages: stages(["done", "done", "running"]) })).toBe("Working on it now, at the Reproduce stage");
+    expect(whereNow({ status: "needs_person", stages: stages(["done", "needs_person"]) })).toBe("Waiting for you, at the Screen stage");
+    expect(whereNow({ status: "failed", stages: stages(["failed"]) })).toBe("Stopped at the Trigger stage");
+    expect(whereNow({ status: "pending", stages: stages([]) })).toBe("Waiting in the night queue");
+  });
+
+  it("says how it started", () => {
+    expect(howItStarted({ title: "CI red on night-integration: A", narration: [] })).toBe("Picked up on its own, from the failed CI run");
+    expect(howItStarted({ title: "Review PR #4: x", narration: [] })).toBe("Picked up on its own, from a pull request to review");
+    const n = { ts: "", agent: "Watchman", caseId: "c", event: "narrate", why: "run-now request; ..." };
+    expect(howItStarted({ title: "x", narration: [n] })).toBe("Started by a person, with a run-now request");
+  });
+
+  it("groups cases for the filter tabs by kind, else by the title the crew wrote", () => {
+    expect(caseGroup({ kind: "repo_bug", title: "x" })).toBe("hunt");
+    expect(caseGroup({ kind: "sonar_issue", title: "x" })).toBe("other");
+    expect(caseGroup({ title: "Bug in A.java: npe" })).toBe("hunt");
+    expect(caseGroup({ title: "Review PR #3: y" })).toBe("pr");
+    expect(caseGroup({ title: "Sonar S1 in a.ts: m" })).toBe("other");
+    expect(caseGroup({ title: "CI red on night-integration: T" })).toBe("ci");
+  });
+
+  it("keeps the Watchman's checks as one timestamped line each, newest first", () => {
+    const lines = [
+      line("case.enqueued", { agent: "Watchman", detail: "CI red on night-integration: T" }),
+      line("source.missing", { agent: "Watchman", caseId: null, detail: "petclinic sonar: no project" }),
+      line("narrate", { agent: "Watchman", what: "Queued" }),
+      line("step.finished", { agent: "Reproducer", detail: "x" }),
+    ];
+    expect(repoWatch(lines).map((w) => w.text)).toEqual(["petclinic sonar: no project", "case opened: CI red on night-integration: T"]);
   });
 });
