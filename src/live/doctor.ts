@@ -1,0 +1,130 @@
+import { execFile } from "node:child_process";
+import { DOCTOR_COMMAND_TIMEOUT_MS } from "../constants.js";
+import { checkSecrets } from "../config/secrets.js";
+import type { Config, WorkspaceConfig } from "../schemas/config.js";
+import { OSV_QUERYBATCH_URL } from "../sentinel/adapters.js";
+import { LiveGithub } from "../tools/github-live.js";
+import { sonarCloudClient } from "../verify/sonar-cloud.js";
+
+/**
+ * `nightcrawler doctor`: can each live adapter be reached? Docker running, tirion, git and gitleaks on PATH,
+ * every secret set, OSV up, and per repo: the GitHub token reads the target with no admin right and no
+ * workflow scope, and the SonarQube token is valid. Details name variables, never values.
+ */
+export type DoctorStatus = "ok" | "fail";
+
+export interface DoctorRow {
+  readonly check: string;
+  readonly status: DoctorStatus;
+  readonly detail: string;
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+export interface DoctorDeps {
+  readonly config: Config;
+  readonly env: Env;
+  /** Run a command; true when it exits 0. */
+  readonly run: (command: string, args: readonly string[]) => Promise<boolean>;
+  readonly fetchImpl: typeof fetch;
+}
+
+const TOOLS: readonly { check: string; command: string; args: readonly string[]; fix: string }[] = [
+  { check: "docker", command: "docker", args: ["info"], fix: "Docker is not running" },
+  { check: "tirion", command: "tirion", args: ["--version"], fix: "tirion is not on PATH" },
+  { check: "git", command: "git", args: ["--version"], fix: "git is not on PATH" },
+  { check: "gitleaks", command: "gitleaks", args: ["version"], fix: "gitleaks is not on PATH" },
+];
+
+/** Scopes a classic token must not carry: the crew never edits workflows or administers the repo. */
+const FORBIDDEN_SCOPES = ["workflow", "admin:", "delete_repo"];
+
+const ok = (check: string, detail: string): DoctorRow => ({ check, status: "ok", detail });
+const fail = (check: string, detail: string): DoctorRow => ({ check, status: "fail", detail });
+
+export async function runDoctor(deps: DoctorDeps): Promise<DoctorRow[]> {
+  const tools = await Promise.all(TOOLS.map(async (t) => ((await deps.run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
+  const problems = checkSecrets(deps.config, deps.env);
+  const secrets = problems.length === 0 ? ok("secrets", "every variable nightcrawler.yml names is set") : fail("secrets", problems.join("; "));
+  const repos = await Promise.all(deps.config.workspaces.flatMap((ws) => ws.repos.map((repo) => repoRows(deps, ws, repo))));
+  return [...tools, secrets, await osvRow(deps), ...repos.flat()];
+}
+
+async function osvRow(deps: DoctorDeps): Promise<DoctorRow> {
+  try {
+    const res = await deps.fetchImpl(OSV_QUERYBATCH_URL, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ queries: [] }),
+      signal: AbortSignal.timeout(DOCTOR_COMMAND_TIMEOUT_MS),
+    });
+    return res.ok ? ok("osv", "OSV answers") : fail("osv", `OSV answered HTTP ${res.status}`);
+  } catch {
+    return fail("osv", "OSV could not be reached");
+  }
+}
+
+type Repo = WorkspaceConfig["repos"][number];
+
+async function repoRows(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Promise<DoctorRow[]> {
+  const github = await githubRow(deps, ws, repo);
+  return repo.sonar === undefined ? [github] : [github, await sonarRow(deps, ws, repo)];
+}
+
+function secretValue(deps: DoctorDeps, ws: WorkspaceConfig, key: string): { name: string; value?: string } {
+  const name = ws.secrets[key] ?? `(no secrets.${key} in workspace ${ws.id})`;
+  const value = ws.secrets[key] === undefined ? undefined : deps.env[name];
+  return value === undefined || value.trim() === "" ? { name } : { name, value };
+}
+
+async function githubRow(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Promise<DoctorRow> {
+  const check = `github ${ws.id}/${repo.name}`;
+  const token = secretValue(deps, ws, "githubToken");
+  if (token.value === undefined) {
+    return fail(check, `${token.name} is not set`);
+  }
+  try {
+    const gh = new LiveGithub({ repo: repo.github, token: token.value, fetchImpl: deps.fetchImpl, sleep: async () => undefined });
+    const access = await gh.repoAccess();
+    if (access.status !== 200) {
+      return fail(check, `${token.name} cannot read ${repo.github} (HTTP ${access.status})`);
+    }
+    if (access.admin) {
+      return fail(check, `${token.name} has admin on ${repo.github}; use a token without admin`);
+    }
+    const bad = access.scopes.filter((s) => FORBIDDEN_SCOPES.some((f) => s === f || s.startsWith(f)));
+    if (bad.length > 0) {
+      return fail(check, `${token.name} carries the ${bad.join(", ")} scope; use a fine-grained token without it`);
+    }
+    return ok(check, `reads ${repo.github} (default branch ${access.defaultBranch}), no admin`);
+  } catch {
+    return fail(check, `GitHub could not be reached for ${repo.github}`);
+  }
+}
+
+async function sonarRow(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Promise<DoctorRow> {
+  const check = `sonar ${ws.id}/${repo.name}`;
+  const token = secretValue(deps, ws, "sonarToken");
+  if (token.value === undefined) {
+    return fail(check, `${token.name} is not set`);
+  }
+  try {
+    const answer = (await sonarCloudClient(token.value, deps.fetchImpl).get("/api/authentication/validate")) as { valid?: unknown };
+    return answer.valid === true ? ok(check, "token valid") : fail(check, `${token.name} is not a valid SonarQube Cloud token`);
+  } catch {
+    return fail(check, "SonarQube Cloud could not be reached");
+  }
+}
+
+/** A plain-text table: check, status, detail. */
+export function doctorTable(rows: readonly DoctorRow[]): string {
+  const all = [{ check: "check", status: "status", detail: "detail" }, ...rows];
+  const w1 = Math.max(...all.map((r) => r.check.length));
+  const w2 = Math.max(...all.map((r) => r.status.length));
+  return all.map((r) => `${r.check.padEnd(w1)}  ${r.status.padEnd(w2)}  ${r.detail}`.trimEnd()).join("\n");
+}
+
+/** The real command runner: exit 0 within the timeout, no shell. */
+export function runCommand(command: string, args: readonly string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(command, [...args], { timeout: DOCTOR_COMMAND_TIMEOUT_MS }, (error) => resolve(error === null));
+  });
+}

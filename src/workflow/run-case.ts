@@ -48,6 +48,8 @@ export interface CaseOutcome {
   readonly status: "succeeded" | "failed" | "stopped";
   readonly resumeMessage?: string;
   readonly error?: string;
+  /** False when another attempt can't help (the queue dead-letters the case instead of retrying it). */
+  readonly retryable?: boolean;
 }
 
 /** Run a case's workflow from the start, or resume it from its saved checkpoint. */

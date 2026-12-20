@@ -55,12 +55,12 @@ describe("runWorker", () => {
     expect(readEffects(paths.replayGithub(WS))).toHaveLength(5);
   });
 
-  it("fails a live case (no recording) back to the queue for a retry", async () => {
+  it("parks a live case it can't run in Needs you instead of retrying it", async () => {
     const { paths, caseId } = setup(() => ({
       caseId: "0123456789ab", workspaceId: WS, repo: REPO, kind: "test_failure", title: "live", night: "2026-12-19",
     }));
     const running = runWorker({ paths, config, workerId: "h-w1" });
-    await waitFor(() => readLog(paths, WS).some((l) => l.event === "case.leased") && stateOf(paths, caseId) === "queued");
+    await waitFor(() => readLog(paths, WS).some((l) => l.event === "case.needs_person") && stateOf(paths, caseId) !== "leased");
     writeFileSync(paths.stopFile, "stop\n");
     await running;
 
@@ -68,7 +68,8 @@ describe("runWorker", () => {
     const item = queue.list().find((i) => i.idempotencyKey === caseId);
     queue.close();
     expect(item?.attempts).toBe(1);
-    expect(item?.lastError).toMatch(/only recorded cases run in M1/);
+    expect(item?.state).not.toBe("queued");
+    expect(item?.lastError).toMatch(/only under nightcrawler start --live/);
   });
 
   it("exits at once when state/STOP exists", async () => {

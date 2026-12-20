@@ -8,15 +8,30 @@ import { CaseQueue } from "../queue/case-queue.js";
 import { openReadModel, project } from "../store/read-model.js";
 import { caseFromFixture, fixtureDir, hasFixture, loadFixture } from "../replay/fixture.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
+import { secret } from "../config/secrets.js";
+import { LiveGithub } from "../tools/github-live.js";
+import { sonarCloudClient } from "../verify/sonar-cloud.js";
+import { liveTick } from "./live-tick.js";
+import type { GithubReader, SonarReader } from "./sources.js";
 
 export interface SchedulerOptions {
   readonly paths: Paths;
   readonly config: Config;
+  /** `start --live`: also run the nightly schedule and GitHub/SonarQube polling (secrets already loaded). */
+  readonly live?: boolean;
+}
+
+/** Live readers for one workspace's case sources, from its secrets (checked at start-up). */
+export function liveReaders(config: Config, ws: WorkspaceConfig): { github: GithubReader; sonar?: SonarReader } {
+  const github = new LiveGithub({ repo: ws.repos[0]?.github ?? "none/none", token: secret(config, ws.id, "githubToken") });
+  const sonarName = ws.secrets["sonarToken"];
+  const sonarToken = sonarName === undefined ? undefined : process.env[sonarName];
+  return sonarToken === undefined || sonarToken === "" ? { github } : { github, sonar: sonarCloudClient(sonarToken) };
 }
 
 /**
  * The scheduler (Watchman): turns control requests into cases on the fair queue. In M1 the case source is
- * `run-now` with a recorded case; the nightly schedule and GitHub polling arrive in M3.
+ * `run-now` with a recorded case; with `live`, also the nightly schedule and GitHub/SonarQube polling (M3.5).
  */
 export async function runScheduler(options: SchedulerOptions): Promise<void> {
   const { paths, config } = options;
@@ -29,10 +44,15 @@ export async function runScheduler(options: SchedulerOptions): Promise<void> {
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  let lastPoll: ReadonlyMap<string, number> = new Map();
   try {
     while (!stopping && !existsSync(paths.stopFile)) {
       for (const ws of config.workspaces) {
         pollWorkspace(paths, queue, ws);
+      }
+      if (options.live === true) {
+        const tick = await liveTick({ paths, workspaces: config.workspaces, queue, readers: (ws) => liveReaders(config, ws), now: new Date(), lastPoll });
+        lastPoll = tick.lastPoll;
       }
       // The projector: the night logs into the API's read model.
       project(paths, readModel, ids);

@@ -10,6 +10,9 @@ import { parseArgs } from "node:util";
 import { runApi } from "./api/server.js";
 import { errorText, say, warn } from "./cli/output.js";
 import { loadConfig } from "./config/load.js";
+import { loadDotenv } from "./config/secrets.js";
+import { doctorTable, runCommand, runDoctor } from "./live/doctor.js";
+import { prepareLiveSecrets } from "./live/startup.js";
 import { writeRunNow } from "./control/requests.js";
 import { Paths, packageRoot } from "./paths.js";
 import { runPlugTest } from "./plugtest/plug-test.js";
@@ -21,7 +24,9 @@ import { runWorker } from "./worker/worker.js";
 
 const USAGE = `Usage: nightcrawler <command> [options]
 
-  start                     run the supervisor (api, scheduler, workers) until "stop"
+  start [--live]            run the supervisor (api, scheduler, workers) until "stop"; --live adds the
+                            nightly schedule, GitHub/SonarQube polling and live GitHub (needs the secrets)
+  doctor                    check each live adapter can be reached and print a table
   stop                      ask a running crew to finish the current step and exit
   run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
   plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
@@ -37,6 +42,7 @@ const OPTIONS = {
   "api-port": { type: "string" },
   "worker-id": { type: "string" },
   replay: { type: "boolean" },
+  live: { type: "boolean" },
   help: { type: "boolean" },
 } as const;
 
@@ -64,6 +70,10 @@ async function start(flags: Flags): Promise<void> {
   const script = fileURLToPath(import.meta.url);
   const apiPort = intFlag(flags["api-port"], "api-port");
   const workers = intFlag(flags.workers, "workers");
+  const live = flags.live === true;
+  if (live) {
+    warnBadEnvLines(prepareLiveSecrets(paths.root, config).badLines);
+  }
   await runSupervisor({
     paths,
     config,
@@ -72,19 +82,38 @@ async function start(flags: Flags): Promise<void> {
       script, "child", role, "--root", paths.root, "--config", configFile,
       ...(workerId === undefined ? [] : ["--worker-id", workerId]),
       ...(apiPort === undefined ? [] : ["--api-port", String(apiPort)]),
+      ...(live ? ["--live"] : []),
     ],
   });
 }
 
+function warnBadEnvLines(badLines: readonly number[]): void {
+  if (badLines.length > 0) {
+    warn(`.env: could not read line(s) ${badLines.join(", ")}`);
+  }
+}
+
+async function doctor(flags: Flags): Promise<number> {
+  const { paths, config } = context(flags);
+  warnBadEnvLines(loadDotenv(path.join(paths.root, ".env")).badLines);
+  const rows = await runDoctor({ config, env: process.env, run: runCommand, fetchImpl: fetch });
+  say(doctorTable(rows));
+  return rows.every((r) => r.status === "ok") ? 0 : 1;
+}
+
 async function child(role: string | undefined, flags: Flags): Promise<void> {
   const { paths, config } = context(flags);
+  const live = flags.live === true;
+  if (live) {
+    prepareLiveSecrets(paths.root, config);
+  }
   if (role === "api") {
     await runApi(paths, intFlag(flags["api-port"], "api-port") ?? config.crew.apiPort);
   } else if (role === "scheduler") {
-    await runScheduler({ paths, config });
+    await runScheduler({ paths, config, live });
   } else if (role === "worker" && flags["worker-id"] !== undefined) {
     const latency = intFlag(process.env["NC_REPLAY_GITHUB_LATENCY_MS"], "NC_REPLAY_GITHUB_LATENCY_MS");
-    await runWorker({ paths, config, workerId: flags["worker-id"], ...(latency === undefined ? {} : { githubLatencyMs: latency }) });
+    await runWorker({ paths, config, workerId: flags["worker-id"], live, ...(latency === undefined ? {} : { githubLatencyMs: latency }) });
   } else {
     throw new Error(`unknown child role ${role ?? "(none)"}`);
   }
@@ -175,6 +204,8 @@ async function main(argv: string[]): Promise<number> {
     case "report":
       await report(rest[0], rest[1], flags);
       return 0;
+    case "doctor":
+      return doctor(flags);
     case "child":
       await child(rest[0], flags);
       return 0;

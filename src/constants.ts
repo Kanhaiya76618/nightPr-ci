@@ -66,10 +66,8 @@ export const POLL_SONAR_ISSUES = 100;
 export const MAX_NEW_CASES_PER_NIGHT = 50;
 /** How often the scheduler polls each live repo. */
 export const REPO_POLL_MS = 10 * 60_000;
-/** Live GitHub client: attempts per call, first backoff (doubles), and the longest rate-limit wait. */
-export const GITHUB_MAX_ATTEMPTS = 4;
-export const GITHUB_RETRY_BASE_MS = 1_000;
-export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
+/** doctor: how long each reachability check may take. */
+export const DOCTOR_COMMAND_TIMEOUT_MS = 10_000;
 
 /** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
 export const SONAR_MCP_TIMEOUT_MS = 60_000;

@@ -17,7 +17,12 @@ export interface WorkerOptions {
   readonly workerId: string;
   /** Replay GitHub's response delay (plug-test sets it so the kill lands inside a call). */
   readonly githubLatencyMs?: number;
+  /** `start --live`: cases from the live case sources are accepted (recorded cases still replay). */
+  readonly live?: boolean;
 }
+
+/** Why a live case stops before Screen: its live ports (Docker reproducer, Tirion worktree, Screen input) aren't wired yet. */
+export const LIVE_PORTS_PENDING = "live case ports (Docker reproducer, Tirion worktree, live Screen input) are not wired yet; the case waits in the report's Needs you";
 
 /** The step each replay GitHub effect belongs to, for the night log. */
 const EFFECT_STEP: Readonly<Record<ReplayEffect["kind"], { stage: string; step: string }>> = {
@@ -98,7 +103,9 @@ async function runLeased(
 ): Promise<CaseOutcome> {
   const { payload } = lease;
   if (payload.replayDir === undefined) {
-    return { status: "failed", error: "live cases need Docker, Tirion and GitHub (M2/M3); only recorded cases run in M1" };
+    const error = options.live === true ? LIVE_PORTS_PENDING : "live cases run only under nightcrawler start --live";
+    log.write({ caseId: payload.caseId, agent: "Watchman", stage: "trigger", event: "case.needs_person", detail: error });
+    return { status: "failed", error, retryable: false };
   }
   const github = new ReplayGithub({
     file: options.paths.replayGithub(payload.workspaceId),
@@ -131,7 +138,7 @@ function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: Case
     } else if (outcome.status === "stopped") {
       queue.fail(lease.leaseId, "stopped by nightcrawler stop", true);
     } else {
-      queue.fail(lease.leaseId, outcome.error ?? "failed", true);
+      queue.fail(lease.leaseId, outcome.error ?? "failed", outcome.retryable ?? true);
     }
   } catch (error) {
     // The lease may have expired meanwhile; the queue then hands the case to the next worker.
