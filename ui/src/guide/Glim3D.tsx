@@ -150,13 +150,13 @@ function Body({ plan }: { readonly plan: BodyPlan }) {
   );
 }
 
-/** About 200×200 px; antialiasing on, no shadows, pixel ratio capped at 1.5. */
+/** 128×128 px, sized to the footer row so it never covers content; antialiasing on, no shadows, pixel ratio capped at 1.5. */
 export default function Glim3D({ state, onContextLost }: { readonly state: GuideState; readonly onContextLost: () => void }) {
   const plan = useMemo(() => bodyPlan(state), [state]);
   const hidden = usePageHidden();
   return (
     <Canvas
-      style={{ width: 200, height: 200 }}
+      style={{ width: 128, height: 128 }}
       dpr={[1, MAX_DPR]}
       frameloop="demand"
       gl={{ antialias: true, alpha: true }}

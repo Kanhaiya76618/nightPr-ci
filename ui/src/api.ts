@@ -1,5 +1,7 @@
 import type { CrewEvent } from "./guide/guideState.js";
+import type { LogLine } from "./log-model.js";
 import type { FrameRef } from "./theatre/player.js";
+import { getToken } from "./token.js";
 
 /** The UI only reads: every call is a GET to the read-only API. The token stays in a header. */
 export interface CaseRow {
@@ -11,6 +13,8 @@ export interface CaseRow {
   readonly prNumber: number | null;
   readonly resumed: boolean;
   readonly updatedAt: string;
+  /** Not in the read model today; when present it names the case's job. */
+  readonly repo?: string;
 }
 
 export interface Narration extends CrewEvent {
@@ -26,15 +30,16 @@ export interface CaseDetail extends CaseRow {
   readonly frames: readonly FrameRef[];
 }
 
-const TOKEN_KEY = "nc-token";
-
-export function getToken(): string {
-  return localStorage.getItem(TOKEN_KEY) ?? "";
+/** A non-2xx answer; `status` tells a refused token (401/403) from other failures. */
+export class ApiError extends Error {
+  constructor(readonly path: string, readonly status: number) {
+    super(`${path} answered ${status}`);
+    this.name = "ApiError";
+  }
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
+export const isAuthError = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403);
+export const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.status === 404;
 
 function headers(): Record<string, string> {
   const token = getToken();
@@ -44,7 +49,7 @@ function headers(): Record<string, string> {
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: headers() });
   if (!res.ok) {
-    throw new Error(`${path} answered ${res.status}`);
+    throw new ApiError(path, res.status);
   }
   return (await res.json()) as T;
 }
@@ -53,6 +58,15 @@ export const api = {
   workspaces: () => get<{ workspaces: string[] }>("/api/workspaces").then((r) => r.workspaces),
   cases: (ws: string) => get<{ cases: CaseRow[] }>(`/api/ws/${encodeURIComponent(ws)}/cases`).then((r) => r.cases),
   case: (ws: string, id: string) => get<CaseDetail>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}`),
+  /** The morning report's markdown for one night. */
+  report: async (ws: string, night: string): Promise<string> => {
+    const path = `/api/ws/${encodeURIComponent(ws)}/reports/${encodeURIComponent(night)}`;
+    const res = await fetch(path, { headers: headers() });
+    if (!res.ok) {
+      throw new ApiError(path, res.status);
+    }
+    return res.text();
+  },
   /** An evidence file (a frame) as an object URL, fetched with the token; cached, since evidence never changes. */
   objectUrl: async (path: string): Promise<string> => {
     const cached = objectUrls.get(path);
@@ -75,7 +89,7 @@ const objectUrls = new Map<string, string>();
  * The workspace's SSE stream, read with fetch so the token can go in a header (EventSource can't send one).
  * Reconnects with `Last-Event-ID`; `onLost` fires when the stream drops. Returns a stop function.
  */
-export function streamEvents(ws: string, onEvent: (e: Narration) => void, onLost: () => void): () => void {
+export function streamEvents(ws: string, onEvent: (e: Narration & LogLine) => void, onLost: () => void): () => void {
   const controller = new AbortController();
   let lastId = "0";
   const connect = async (): Promise<void> => {
@@ -103,7 +117,7 @@ export function streamEvents(ws: string, onEvent: (e: Narration) => void, onLost
         }
         // Frame events are URLs for the Theatre; they aren't crew events for Glim.
         if (data !== undefined && !frame.includes("event: reload") && !frame.includes("event: frame")) {
-          onEvent(JSON.parse(data.slice(6)) as Narration);
+          onEvent(JSON.parse(data.slice(6)) as Narration & LogLine);
         }
         end = buffer.indexOf("\n\n");
       }
