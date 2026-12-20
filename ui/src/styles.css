@@ -28,4 +28,7 @@ th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid #888
 .player-controls input[type="range"] { flex: 1; min-width: 8rem; }
 .player-controls button[aria-pressed="true"] { font-weight: bold; }
 .player-caption { margin: 0.4rem 0; }
+.glim-toggle { font-size: 0.75rem; margin-top: 0.2rem; }
+.tour { position: fixed; left: 1rem; bottom: 1rem; max-width: 22rem; background: #1e1830; color: #fff; padding: 0.7rem; border-radius: 0.5rem; z-index: 10; }
+.tour-highlight { outline: 3px solid #f0a830; outline-offset: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

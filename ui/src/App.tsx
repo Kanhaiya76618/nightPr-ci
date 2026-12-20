@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { api, getToken, setToken, streamEvents } from "./api.js";
-import { Glim2D } from "./guide/Glim2D.js";
+import { Glim } from "./guide/Glim.js";
+import { Tour } from "./guide/GuideTour.js";
 import { INITIAL_GUIDE_STATE, guideState } from "./guide/guideState.js";
 import { CasePage, Dashboard, StageView } from "./pages.js";
 
@@ -68,7 +69,8 @@ export function App() {
         {ws !== "" && page === "stages" ? <StageView ws={ws} tick={tick} /> : null}
         {ws !== "" && page !== "case" && page !== "stages" ? <Dashboard ws={ws} tick={tick} /> : null}
       </main>
-      <Glim2D state={glim} />
+      <Glim state={glim} />
+      <Tour />
     </div>
   );
 }

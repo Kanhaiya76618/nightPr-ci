@@ -25,8 +25,9 @@ export function Dashboard({ ws, tick }: { readonly ws: string; readonly tick: nu
     return <p role="alert">Could not load cases: {error}</p>;
   }
   return (
-    <section>
+    <section data-tour="queue">
       <h2>Cases</h2>
+      <p data-tour="needs-you">⚠️ Needs you: {(data ?? []).filter((c) => c.status === "needs_person").length}</p>
       <table>
         <thead><tr><th>Status</th><th>Case</th><th>Stage</th><th>Night</th><th>PR</th></tr></thead>
         <tbody>
@@ -103,7 +104,7 @@ export function CasePage({ ws, id, tick }: { readonly ws: string; readonly id: s
       <h2>{data.title} <Status status={data.status} /></h2>
       <p className="meta">case <code>{data.caseId}</code> · night {data.night}{data.prNumber === null ? "" : ` · PR #${data.prNumber}`}</p>
       {data.resumed ? <p className="banner">🔁 Resumed after a restart: finished stages and steps were not run again.</p> : null}
-      <ol className="pipeline">
+      <ol className="pipeline" data-tour="pipeline">
         {data.stages.map((s, i) => (
           <li key={s.stage}>
             <span>{i + 1}. {title(s.stage)}</span> <Status status={s.status} />
@@ -112,7 +113,7 @@ export function CasePage({ ws, id, tick }: { readonly ws: string; readonly id: s
         ))}
       </ol>
       <h3>Night Theatre</h3>
-      <div className="theatre-columns">
+      <div className="theatre-columns" data-tour="theatre">
         <Theatre narration={data.narration} />
         <div>
           <h4>Replay</h4>
