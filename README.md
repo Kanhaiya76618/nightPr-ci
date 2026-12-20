@@ -152,6 +152,14 @@ npm run typecheck
 - **SonarQube Cloud**: quality gate on this repo.
 - Other tools used: **Claude Code** (planning, docs, reviews).
 
+## Seeded breaks
+
+Every break we put into the target fork on purpose is a real commit, listed here. Nothing else in the demo is staged.
+
+| Target | Branch | Commit | What it breaks |
+|---|---|---|---|
+| [Kanhaiya76618/spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclinic-night) | `night-integration` | [`a4a22c5`](https://github.com/Kanhaiya76618/spring-petclinic-night/commit/a4a22c5) | `Owner.getPet(name)` matches case-sensitively after lowercasing the name, so pets like "Max" are no longer found (OwnerControllerTests) |
+
 ## License
 
 Apache-2.0, see [`LICENSE`](LICENSE).
