@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { segmentLabel, type GuideState, type Mood } from "./guideState.js";
+import type { GuideState, Mood } from "./guideState.js";
 
 /** Segment colours, always paired with a label in text (never colour alone). */
 const FILL: Readonly<Record<string, string>> = {
@@ -34,24 +33,11 @@ const LAMP: Readonly<Record<string, string>> = { normal: "#fff4d6", alert: "#e05
 
 /**
  * Glim in 2D: an ink-violet head with a visor, a headlamp and a crescent badge, and seven segments that are the
- * case's seven stages. It is a button; its bubble is only ever a narration event, mirrored in an aria-live region.
+ * case's seven stages. A static pose drawn from the same GuideState as the 3D body (no WebGL, reduced motion, or
+ * animation off). The button, bubble and aria-live region around it live in `Glim.tsx`.
  */
-export function Glim2D({ state }: { readonly state: GuideState }) {
-  const [open, setOpen] = useState(false);
-  const bubble = state.bubble;
+export function Glim2DBody({ state }: { readonly state: GuideState }) {
   return (
-    <div className="glim">
-      {open && bubble !== undefined ? (
-        <div className="glim-bubble" role="note">
-          <p>{bubble.text}</p>
-          {bubble.sourceLabel === undefined ? null : bubble.sourceUrl === undefined ? (
-            <small>source: {bubble.sourceLabel}</small>
-          ) : (
-            <a href={bubble.sourceUrl} target="_blank" rel="noreferrer">source: {bubble.sourceLabel}</a>
-          )}
-        </div>
-      ) : null}
-      <button type="button" className="glim-button" aria-label="Glim, the guide: what is the crew doing?" onClick={() => setOpen((o) => !o)}>
         <svg viewBox="0 0 200 70" width="200" height="70" aria-hidden="true">
           {state.segments.map((glow, i) => (
             <circle key={i} cx={176 - i * 16} cy={44} r={11 - i * 0.8} fill={FILL[glow] ?? FILL["unlit"]} stroke="#ffffff33" />
@@ -64,11 +50,5 @@ export function Glim2D({ state }: { readonly state: GuideState }) {
             <g transform="translate(-11 -5)"><Eyes mood={state.mood} /></g>
           </g>
         </svg>
-      </button>
-      <div className="sr-only" aria-live="polite">{bubble?.text ?? ""}</div>
-      <ul className="sr-only">
-        {state.segments.map((glow, i) => <li key={i}>{segmentLabel(i, glow)}</li>)}
-      </ul>
-    </div>
   );
 }
