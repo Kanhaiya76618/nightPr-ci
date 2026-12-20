@@ -31,6 +31,18 @@ const DeliverSchema = z.strictObject({
   discordWebhook: EnvNameSchema.optional(),
 });
 
+/** A repo's `witness:` block: how to run the built app for Chromium journeys (docs/architecture.md §19.1). */
+export const WitnessConfigSchema = z.strictObject({
+  appImage: z.string().min(1),
+  appCommand: z.array(z.string().min(1)).min(1),
+  /** Folder of the built app in the worktree (mounted read-only at /app). */
+  appDir: z.string().min(1),
+  appPort: z.number().int().positive().default(8080),
+  /** Command that builds the app in the no-network sandbox before the journeys (e.g. `./mvnw -q -o -DskipTests package`). */
+  build: z.string().min(1).optional(),
+});
+export type WitnessConfig = z.infer<typeof WitnessConfigSchema>;
+
 const RepoSchema = z.strictObject({
   name: IdSchema,
   github: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "use owner/repo"),
@@ -65,7 +77,7 @@ const RepoSchema = z.strictObject({
   learn: z.strictObject({ mergedPrs: z.number().int().positive(), lessonTtlDays: z.number().int().positive() }).optional(),
   hunt: z.record(z.string(), z.unknown()).optional(),
   sentinel: z.record(z.string(), z.unknown()).optional(),
-  witness: z.record(z.string(), z.unknown()).optional(),
+  witness: WitnessConfigSchema.optional(),
 });
 
 export const WorkspaceSchema = z.strictObject({

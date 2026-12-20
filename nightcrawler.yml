@@ -38,6 +38,12 @@ workspaces:
           maxDiffLines: 200
           forbiddenPaths: [".env", "**/*.pem", "**/*.key", "**/secrets/**"]
         learn: { mergedPrs: 50, lessonTtlDays: 90 }
+        witness:                    # Chromium journeys in witness/journeys/petclinic-night/
+          build: ./mvnw -q -o -DskipTests package
+          appImage: eclipse-temurin:17-jre
+          appCommand: [sh, -c, "java -jar /app/spring-petclinic-*.jar"]
+          appDir: target
+          appPort: 8080
 
   - id: crew-self
     weight: 1

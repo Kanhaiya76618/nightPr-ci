@@ -77,6 +77,14 @@ export class Paths {
   get readModel(): string {
     return path.join(this.state, "nc.sqlite");
   }
+  /** Witness evidence for a case: screenshots, videos, traces and `frames/<label>/<journey>/<ts>.jpg`. */
+  evidence(workspaceId: string, caseId: string): string {
+    return path.join(this.root, "evidence", ws(workspaceId), CaseIdSchema.parse(caseId));
+  }
+  /** The host-wide browserSlots semaphore, shared by every worker process. */
+  get browserSlots(): string {
+    return path.join(this.state, "browser-slots.sqlite");
+  }
   /** The last nightly run the scheduler started for a workspace (its due time). */
   nightRun(workspaceId: string): string {
     return path.join(this.state, "nights", `${ws(workspaceId)}.json`);

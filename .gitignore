@@ -19,6 +19,7 @@ state/*
 work/
 cache/
 runs/
+evidence/
 .nightcrawler/
 .spike/
 
