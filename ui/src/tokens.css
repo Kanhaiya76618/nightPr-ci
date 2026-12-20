@@ -25,6 +25,8 @@
   --glim-body: #2f2f2f;
   --glim-edge: #4a4a4a;
   --glim-visor: #0b0b0b;
+  --logo-moon: #e8e8e8;
+  --logo-line: #1c1c1c;
   --shadow: 0 6px 20px rgb(0 0 0 / 45%);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -48,5 +50,7 @@
   --failed-bg: #fde2e0;
   --skip: #6b6b6b;
   --line: #cfcfcd;
+  --logo-moon: #2a2a2a;
+  --logo-line: #ffffff;
   --shadow: 0 6px 20px rgb(0 0 0 / 15%);
 }

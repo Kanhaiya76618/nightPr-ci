@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
 import { href, type Route, type Tab } from "./route.js";
+import { Brand } from "./ui/Logo.js";
 import { StopButton } from "./ui/StopButton.js";
-
-/** The moon logo: a lantern-yellow crescent on a charcoal disc, drawn inline. */
-export function Logo() {
-  return (
-    <svg className="logo" aria-hidden="true" viewBox="0 0 32 32" width="26" height="26">
-      <circle cx="16" cy="16" r="14" className="logo-disc" />
-      <path d="M20 6a11 11 0 1 0 6 17A9 9 0 0 1 20 6z" className="logo-moon" />
-    </svg>
-  );
-}
 
 export type Theme = "light" | "dark";
 const THEME_KEY = "nc-theme";
@@ -63,7 +54,7 @@ export interface TopBarProps {
 export function TopBar(p: TopBarProps) {
   return (
     <header className="topbar">
-      <a className="brand" href={href.home(p.ws)}><Logo /> <span>NightCrawler</span></a>
+      <Brand href={href.home(p.ws)} />
       <label className="ws-switch">
         <span className="sr-only">Workspace</span>
         <select value={p.ws} onChange={(e) => (location.hash = href.home(e.target.value))}>

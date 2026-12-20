@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="NightCrawler">
+  <title>NightCrawler</title>
+  <rect width="32" height="32" rx="6" fill="#1c1c1c"/>
+  <path d="M14.56 3.08A13 13 0 1 0 28.3 20.24A11 11 0 0 1 14.56 3.08Z" fill="#e8e8e8"/>
+  <path d="M8.78 7.55A13 13 0 0 0 23.26 24.8" fill="none" stroke="#1c1c1c" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="8.2" cy="9.74" r="1.9" fill="#1c1c1c"/>
+  <circle cx="10.9" cy="20.18" r="2.1" fill="#f5c84c"/>
+  <circle cx="19.87" cy="24.95" r="1.9" fill="#1c1c1c"/>
+</svg>
