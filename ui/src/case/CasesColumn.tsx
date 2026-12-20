@@ -3,7 +3,7 @@ import type { CaseRow } from "../api.js";
 import { caseGroup, repoWatch, type CaseGroup, type LogLine } from "../log-model.js";
 import { href } from "../route.js";
 import { Status } from "../status.js";
-import { EmptyState, Skeleton } from "../ui/EmptyState.js";
+import { EmptyState, NO_CASES, Skeleton } from "../ui/EmptyState.js";
 
 type Filter = "all" | Exclude<CaseGroup, "other">;
 
@@ -15,7 +15,7 @@ const time = (iso: string): string => iso.slice(11, 16);
 
 export function CaseCards({ ws, cases, selected }: { readonly ws: string; readonly cases: readonly CaseRow[]; readonly selected?: string }) {
   if (cases.length === 0) {
-    return <EmptyState text="No cases here yet." action={{ href: href.console(ws), label: "Watch the live console" }} />;
+    return <EmptyState text={NO_CASES} action={{ href: href.console(ws), label: "Watch the live console" }} />;
   }
   return (
     <ul className="case-list">
@@ -39,7 +39,12 @@ export function RepoWatch({ lines }: { readonly lines: readonly LogLine[] }) {
       <h2 id="repo-watch-title" className="col-title">Repo watch</h2>
       {watch.length === 0 ? <p className="muted">Nothing checked since this page opened.</p> : (
         <ol className="watch">
-          {watch.map((w, i) => <li key={`${w.ts}-${i}`}><time className="num">{time(w.ts)}</time> {w.text}</li>)}
+          {watch.map((w) => (
+            <li key={w.text}>
+              <time className="num">{time(w.ts)}</time> {w.text}
+              {w.count > 1 ? <span className="watch-count num" aria-label={`${w.count} times`}> ×{w.count}</span> : null}
+            </li>
+          ))}
         </ol>
       )}
     </section>

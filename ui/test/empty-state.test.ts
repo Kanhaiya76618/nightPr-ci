@@ -8,7 +8,8 @@ import { StageGrid } from "../src/pages/StageView.js";
 describe("empty states", () => {
   it("say one plain sentence and what to do next", () => {
     const html = renderToStaticMarkup(createElement(EmptyState, { text: "No cases yet tonight.", action: { href: "#/ws/console", label: "Open the live console" } }));
-    expect(html).toBe('<div class="empty" role="status"><p>No cases yet tonight.</p><a class="btn" href="#/ws/console">Open the live console</a></div>');
+    expect(html).toMatch(/^<div class="empty" role="status">/);
+    expect(html).toContain('<div class="speech speech-empty"><p>No cases yet tonight.</p><a class="btn" href="#/ws/console">Open the live console</a></div>');
   });
 
   it("work without an action", () => {
@@ -26,7 +27,7 @@ describe("empty states", () => {
   it("replace an empty case list", () => {
     const html = renderToStaticMarkup(createElement(CaseCards, { ws: "petclinic-team", cases: [] }));
     expect(html).toContain('class="empty"');
-    expect(html).toContain("No cases here yet.");
+    expect(html).toContain("No cases yet. I&#x27;m watching night-integration");
     expect(html).toContain('href="#/petclinic-team/console"');
     expect(html).not.toContain("<ul");
   });

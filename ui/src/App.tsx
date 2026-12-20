@@ -5,14 +5,16 @@ import { CasesColumn } from "./case/CasesColumn.js";
 import { Tour } from "./guide/GuideTour.js";
 import { INITIAL_GUIDE_STATE, guideState } from "./guide/guideState.js";
 import { Tabs, TopBar, useGlimHidden, useReducedMotion, useTheme } from "./layout.js";
-import { crew, crewStatus, type LogLine } from "./log-model.js";
+import { crew, crewSentence, crewStatus, type LogLine } from "./log-model.js";
 import { LiveConsole } from "./pages/Console.js";
 import { ReportTab } from "./pages/Report.js";
 import { StageViewTab } from "./pages/StageView.js";
 import { TheatreTab } from "./pages/Theatre.js";
 import { parseRoute, type Route } from "./route.js";
 import { clearToken, getToken, setToken } from "./token.js";
-import { EmptyState, Skeleton } from "./ui/EmptyState.js";
+import { EmptyState, NO_CASES, Skeleton } from "./ui/EmptyState.js";
+import { GlimLedge } from "./guide/Glim.js";
+import { GlimContext } from "./guide/glim-context.js";
 import { SignIn } from "./ui/SignIn.js";
 import { useLoad } from "./ui/useLoad.js";
 
@@ -124,7 +126,9 @@ function Console({ route, workspaces, onSignOut }: { readonly route: Route; read
   const executors = crew(log.lines);
   const caseId = route.tab === "case" || route.tab === "theatre" ? route.id ?? cases?.[0]?.caseId : undefined;
   const repos = [...new Set((cases ?? []).flatMap((c) => (c.repo === undefined ? [] : [c.repo])))];
+  const noCaseOpen = route.tab === "stages" || route.tab === "console" || route.tab === "report";
   return (
+    <GlimContext.Provider value={{ hidden: glimHidden }}>
     <div className="app">
       <a className="skip-link" href="#main">Skip to content</a>
       <TopBar
@@ -136,14 +140,18 @@ function Console({ route, workspaces, onSignOut }: { readonly route: Route; read
         <CasesColumn ws={ws} cases={cases} lines={log.lines} {...(caseId === undefined ? {} : { selected: caseId })} />
         <main id="main" className="main">
           <Tabs route={route} ws={ws} {...(caseId === undefined ? {} : { caseId })} />
-          <View
-            route={route} ws={ws} workspaces={workspaces} cases={cases} caseId={caseId} log={log}
-            reducedMotion={reducedMotion} glimHidden={glimHidden} asleep={glim.mood === "asleep"}
-          />
+          <div className="view">
+            <View
+              route={route} ws={ws} workspaces={workspaces} cases={cases} caseId={caseId} log={log}
+              reducedMotion={reducedMotion} glimHidden={glimHidden} asleep={glim.mood === "asleep"}
+            />
+          </div>
+          {noCaseOpen ? <GlimLedge text={crewSentence(executors, ws)} /> : null}
         </main>
       </div>
       <Tour />
     </div>
+    </GlimContext.Provider>
   );
 }
 
@@ -176,7 +184,7 @@ function View(p: ViewProps) {
       return <TheatreTab ws={p.ws} id={p.caseId} tick={tick} />;
     default:
       return p.caseId === undefined
-        ? <EmptyState text={`No cases yet in ${p.ws}.`} action={{ href: `#/${encodeURIComponent(p.ws)}/console`, label: "Watch the live console" }} />
+        ? <EmptyState text={NO_CASES} action={{ href: `#/${encodeURIComponent(p.ws)}/console`, label: "Watch the live console" }} />
         : (
           <CaseView
             ws={p.ws} id={p.caseId} tick={tick} lines={lines} reducedMotion={p.reducedMotion} glimHidden={p.glimHidden} asleep={p.asleep}

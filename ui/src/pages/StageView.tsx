@@ -19,7 +19,7 @@ export interface StageRow {
 
 export function StageGrid({ ws, rows, averages }: { readonly ws: string; readonly rows: readonly StageRow[]; readonly averages: Readonly<Record<string, number>> }) {
   if (rows.length === 0) {
-    return <EmptyState text="No cases to show in the Stage View yet." action={{ href: href.console(ws), label: "Watch the live console" }} />;
+    return <EmptyState text="No cases to show yet. When the crew opens one, its seven stages show up here." action={{ href: href.console(ws), label: "Watch the live console" }} />;
   }
   return (
     <div className="scroll-x">

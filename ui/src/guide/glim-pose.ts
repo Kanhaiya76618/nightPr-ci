@@ -4,7 +4,7 @@ import { STAGE_NAMES } from "./guideState.js";
  * Where Glim stands on the run timeline and what it does there (guide-character skill). Pure: the component
  * reads this and never decides on its own.
  */
-export type GlimAction = "stand" | "sign" | "wave" | "jump";
+export type GlimAction = "stand" | "sign" | "wave" | "jump" | "sit";
 
 export interface GlimPose {
   /** The node Glim stands on (0 = Trigger). */

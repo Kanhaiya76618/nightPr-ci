@@ -1,14 +1,25 @@
+import { useContext } from "react";
+import { GLIM_EMPTY_PX, GlimFigure } from "../guide/Glim.js";
+import { GlimContext } from "../guide/glim-context.js";
+
 export interface EmptyAction {
   readonly href: string;
   readonly label: string;
 }
 
-/** An empty state: one plain sentence and what to do next. */
+/** What Glim says when a workspace has no case yet (the Watchman polls night-integration's CI). */
+export const NO_CASES = "No cases yet. I'm watching night-integration; I'll pick up the next red CI run.";
+
+/** An empty state: Glim with its lantern, and one plain sentence plus what to do next as its bubble. */
 export function EmptyState({ text, action }: { readonly text: string; readonly action?: EmptyAction }) {
+  const { hidden } = useContext(GlimContext);
   return (
     <div className="empty" role="status">
-      <p>{text}</p>
-      {action === undefined ? null : <a className="btn" href={action.href}>{action.label}</a>}
+      {hidden ? null : <GlimFigure action="stand" size={GLIM_EMPTY_PX} />}
+      <div className="speech speech-empty">
+        <p>{text}</p>
+        {action === undefined ? null : <a className="btn" href={action.href}>{action.label}</a>}
+      </div>
     </div>
   );
 }

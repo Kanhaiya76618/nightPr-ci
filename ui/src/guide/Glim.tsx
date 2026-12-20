@@ -1,5 +1,10 @@
-import type { CSSProperties } from "react";
+import { useContext, type CSSProperties } from "react";
+import { GlimContext } from "./glim-context.js";
 import type { GlimBubble, GlimPose } from "./glim-pose.js";
+
+/** Glim's height on the run timeline, in empty states and on the corner ledge. */
+export const GLIM_TIMELINE_PX = 56;
+export const GLIM_EMPTY_PX = 72;
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
@@ -19,17 +24,17 @@ function Arms({ action, dy }: { readonly action: GlimPose["action"]; readonly dy
           <rect className="g-sign-mark" x="7" y="16" width="3" height="2" />
         </g>
       ) : null}
-      {action === "stand" || action === "jump" ? <rect className="g-arm" x="6" y={34 + dy} width="5" height="10" rx="1" /> : null}
+      {action === "stand" || action === "jump" || action === "sit" ? <rect className="g-arm" x="6" y={34 + dy} width="5" height="10" rx="1" /> : null}
     </>
   );
 }
 
 /** Glim: a charcoal cube with one wide visor, two square lantern-yellow eyes, stubby block legs and a lantern. */
-export function GlimFigure({ action, asleep = false }: { readonly action: GlimPose["action"]; readonly asleep?: boolean }) {
-  const dy = action === "sign" ? 8 : 0;
+export function GlimFigure({ action, asleep = false, size = GLIM_TIMELINE_PX }: { readonly action: GlimPose["action"]; readonly asleep?: boolean; readonly size?: number }) {
+  const dy = action === "sign" || action === "sit" ? 8 : 0;
   const eye = asleep ? 1.5 : 5;
   return (
-    <svg className="glim-svg" viewBox="0 0 56 64" width="56" height="64" aria-hidden="true" focusable="false">
+    <svg className="glim-svg" viewBox="0 0 56 64" width={Math.round((size * 56) / 64)} height={size} aria-hidden="true" focusable="false">
       {dy > 0 ? null : <><rect className="g-leg" x="18" y="53" width="8" height="10" rx="1" /><rect className="g-leg" x="31" y="53" width="8" height="10" rx="1" /></>}
       <rect className="g-body" x="12" y={20 + dy} width="34" height="34" rx="4" />
       <rect className="g-visor" x="15" y={25 + dy} width="28" height="11" rx="2" />
@@ -37,6 +42,26 @@ export function GlimFigure({ action, asleep = false }: { readonly action: GlimPo
       <rect className="g-eye" x="33" y={28 + dy} width="5" height={eye} />
       <Arms action={action} dy={dy} />
     </svg>
+  );
+}
+
+/**
+ * No case open: Glim sits on a small ledge at the bottom right, in its own row under the view (so it never covers
+ * content), with the crew status in plain words as its bubble.
+ */
+export function GlimLedge({ text }: { readonly text: string }) {
+  const { hidden } = useContext(GlimContext);
+  if (hidden) {
+    return null;
+  }
+  return (
+    <aside className="glim-ledge" aria-label="Glim">
+      <p className="speech speech-ledge" aria-live="polite">{text}</p>
+      <div className="glim-seat">
+        <GlimFigure action="sit" size={GLIM_EMPTY_PX} />
+        <div className="g-ledge" />
+      </div>
+    </aside>
   );
 }
 
