@@ -1,0 +1,52 @@
+/* NightCrawler design tokens: the only place colour values live. Dark is the default; light is a choice. */
+:root {
+  color-scheme: dark;
+  --bg: #141414;
+  --surface: #1c1c1c;
+  --raised: #242424;
+  --border: #2e2e2e;
+  --text: #e8e8e8;
+  --muted: #9b9b9b;
+  --accent: #f5c84c;
+  --accent-ink: #141414;
+  --focus: #f5c84c;
+  --done: #3fb950;
+  --done-bg: #14301c;
+  --working: #d29922;
+  --working-bg: #33270d;
+  --failed: #f85149;
+  --failed-bg: #3a1716;
+  --failed-ink: #ffffff;
+  --danger: #da3633;
+  --skip: #8b8b8b;
+  --line: #3a3a3a;
+  --console-bg: #0d0d0d;
+  --console-text: #d9d9d9;
+  --glim-body: #2f2f2f;
+  --glim-edge: #4a4a4a;
+  --glim-visor: #0b0b0b;
+  --shadow: 0 6px 20px rgb(0 0 0 / 45%);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f3f2;
+  --surface: #ffffff;
+  --raised: #ebebea;
+  --border: #d4d4d2;
+  --text: #1a1a1a;
+  --muted: #595959;
+  --accent-ink: #1a1a1a;
+  --focus: #9a6b00;
+  --done: #1a7f37;
+  --done-bg: #dcf5e3;
+  --working: #8a5a00;
+  --working-bg: #fff1cc;
+  --failed: #c5221f;
+  --failed-bg: #fde2e0;
+  --skip: #6b6b6b;
+  --line: #cfcfcd;
+  --shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
