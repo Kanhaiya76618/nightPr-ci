@@ -116,9 +116,19 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /(Bearer\s+)[A-Za-z0-9._-]{16,}/gi,
 ];
 
-/** Replace token-shaped strings with a marker. A best effort: secrets should never reach a log at all. */
+/** Shortest secret value worth scrubbing (shorter ones would redact ordinary words). */
+const MIN_SECRET_LENGTH = 8;
+let secretValues: readonly string[] = [];
+
+/** Every value loaded for a workspace secret is also scrubbed from log lines (set once at start-up). */
+export function registerSecretValues(values: readonly string[]): void {
+  secretValues = [...new Set(values.filter((v) => v.length >= MIN_SECRET_LENGTH))];
+}
+
+/** Replace token-shaped strings and known secret values with a marker. Secrets should never reach a log at all. */
 export function scrub(text: string): string {
-  return SECRET_PATTERNS.reduce((acc, pattern) => acc.replace(pattern, "[redacted]"), text);
+  const shaped = SECRET_PATTERNS.reduce((acc, pattern) => acc.replace(pattern, "[redacted]"), text);
+  return secretValues.reduce((acc, value) => acc.split(value).join("[redacted]"), shaped);
 }
 
 function sourceOf(narration: Narration): { source?: NarrationSource } {
