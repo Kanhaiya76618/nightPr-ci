@@ -40,7 +40,7 @@
   --d-laptop: #4a4a4a;
   --d-mug: #cfcfcf;
   --d-steam: #9b9b9b;
-  --shadow: 0 6px 20px rgb(0 0 0 / 45%);
+  --shadow: none;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -76,5 +76,5 @@
   --d-laptop: #5a5a5a;
   --d-mug: #ffffff;
   --d-steam: #6b6b6b;
-  --shadow: 0 6px 20px rgb(0 0 0 / 15%);
+  --shadow: none;
 }
