@@ -1,6 +1,7 @@
 import type { JsonObject } from "@future-agi/omega-core";
 import { commentStep, labelStep, mergeStep, postFindingsStep } from "../courier/actions.js";
 import { parseFindings } from "../hunt/review.js";
+import { enqueueFindingsStep } from "../hunt/repo-hunt.js";
 import { DEFAULT_MAX_DIFF_LINES } from "../guard/rules.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
 import type { CaseContext } from "./context.js";
@@ -29,7 +30,7 @@ export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonOb
   const merge = prNumber > 0 && promotion === "promote" && args["cloudGatePassed"] === true;
   const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber, args, merge) : reviewSteps(ctx, args);
   const epoch = await runStageEpoch(ctx, "deliver", [...steps, { id: "report-entry", kind: "compute", run: () => ({ prNumber, promotion }) }]);
-  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args) : deliverWhy(args, prNumber, merge);
+  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args, ctx.payload.kind) : deliverWhy(args, prNumber, merge);
   narrate(ctx, "deliver", "Case written to the morning report", why, "report-entry");
   return output("deliver", merge || prNumber === 0 ? "done" : "needs_person", why, epoch, { prNumber, merged: merge });
 }
@@ -38,15 +39,25 @@ export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonOb
 function reviewSteps(ctx: CaseContext, args: StageArgs): StageStep[] {
   const target = ctx.payload.target;
   const findings = parseFindings(optString(args["findings"]));
+  if (ctx.payload.kind === "repo_hunt") {
+    // Confirmed bugs become repo_bug cases (proof-first); suspected ones stay in the report only.
+    const enqueue = ctx.ports.enqueue;
+    return verdictOf(args) === "quarantine" || enqueue === undefined || findings.length === 0
+      ? []
+      : [enqueueFindingsStep(enqueue, ctx.payload.workspaceId, ctx.payload.repo, findings)];
+  }
   if (verdictOf(args) === "quarantine" || target?.prNumber === undefined || target.sha === undefined || findings.length === 0) {
     return [];
   }
   return [postFindingsStep({ github: ctx.github, caseId: ctx.payload.caseId }, target.prNumber, target.sha, findings)];
 }
 
-function reviewWhy(args: StageArgs): string {
+function reviewWhy(args: StageArgs, kind: string): string {
   const findings = parseFindings(optString(args["findings"]));
   const confirmed = findings.filter((f) => f.status === "confirmed").length;
+  if (kind === "repo_hunt") {
+    return `${confirmed} proved bug(s) queued as repo_bug cases; ${findings.length - confirmed} suspected, not proven`;
+  }
   return `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`;
 }
 

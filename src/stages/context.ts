@@ -10,6 +10,7 @@ import type { GithubPort } from "../tools/github-port.js";
 import type { Lesson } from "../memory/lessons.js";
 import type { Finding, Lead } from "../hunt/finding.js";
 import type { JourneyResult } from "../witness/witness.js";
+import type { CaseCandidate } from "../schedule/sources.js";
 import type { SonarCheckResult } from "../verify/sonar-check.js";
 import type { CloudGateResult } from "../verify/sonar-cloud.js";
 
@@ -43,6 +44,8 @@ export interface CasePorts {
     readonly leads: () => Promise<readonly Lead[]>;
     readonly prove: (lead: Lead) => Promise<Finding>;
   };
+  /** Deliver of a `repo_hunt` case: put candidates on the fair queue (deduped by case id). */
+  readonly enqueue?: (candidates: readonly CaseCandidate[]) => { readonly enqueued: number; readonly deduped: number };
   /** Witness (repos with a `witness:` block): Chromium journeys on the base commit and on the fix. */
   readonly witness?: {
     readonly journeys: readonly string[];

@@ -1,6 +1,7 @@
 import { runOmegaDurableTaskEpoch, type JsonValue, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import type { NightLog } from "../log/night-log.js";
 import type { CaseCandidate } from "../schedule/sources.js";
+import type { StageStep } from "../stages/stage-epoch.js";
 import { FindingSchema, findingId, type Finding, type Lead } from "./finding.js";
 
 /**
@@ -29,6 +30,34 @@ export function findingCandidate(workspaceId: string, repo: string, f: Finding):
     title: `Bug in ${f.lead.file}: ${f.lead.claim}`.slice(0, 200),
     signature: { rule: f.lead.rule, file: f.lead.file, snippet: f.lead.snippet },
     target: { ref: "main" },
+  };
+}
+
+export interface EnqueueCounts {
+  readonly enqueued: number;
+  readonly deduped: number;
+}
+
+/**
+ * Deliver of a `repo_hunt` case: confirmed findings go on the fair queue as `repo_bug` cases. The queue dedupes
+ * by case id (the finding's fingerprint), so a rerun after a crash, or the same bug on another night, adds nothing.
+ */
+export function enqueueFindingsStep(
+  enqueue: (candidates: readonly CaseCandidate[]) => EnqueueCounts,
+  workspaceId: string,
+  repo: string,
+  findings: readonly Finding[],
+  id = "enqueue-repo-bugs",
+): StageStep {
+  return {
+    id,
+    kind: "activity",
+    run: () => {
+      const confirmed = findings.filter((f) => f.status === "confirmed").map((f) => findingCandidate(workspaceId, repo, f));
+      const counts = enqueue(confirmed);
+      const out = { enqueued: counts.enqueued, deduped: counts.deduped, suspected: findings.length - confirmed.length };
+      return counts.enqueued === 0 && counts.deduped > 0 ? { ...out, idempotentSkip: true } : out;
+    },
   };
 }
 

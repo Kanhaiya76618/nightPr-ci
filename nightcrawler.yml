@@ -38,6 +38,7 @@ workspaces:
           maxDiffLines: 200
           forbiddenPaths: [".env", "**/*.pem", "**/*.key", "**/secrets/**"]
         learn: { mergedPrs: 50, lessonTtlDays: 90 }
+        hunt: { repo: { maxCandidates: 5 } }   # nightly repo bug hunt (a repo_hunt case per night)
         witness:                    # Chromium journeys in witness/journeys/petclinic-night/
           build: ./mvnw -q -o -DskipTests package
           appImage: eclipse-temurin:17-jre

@@ -79,7 +79,7 @@ The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and publi
 | Host-wide `browserSlots` semaphore (SQLite, shared by every worker), fair per workspace by weight, leases expire if a holder dies | works, tested | `src/witness/slots.ts` |
 | Frames as static files (`/api/ws/<ws>/cases/<id>/frames/...`, cached, workspace auth); SSE `frame` events carry only the URL | works, tested | `src/api/server.ts` |
 | Theatre replay player: play, pause, 1×/2×/4×, scrubber; narration and frames synced by timestamp | works, logic tested | `ui/src/theatre/` |
-| The nightly repo hunt as a case source (green default branch, budget left) | **not yet**: `runRepoHunt` returns the `repo_bug` candidates, but the scheduler doesn't call it | |
+| Nightly repo hunt: a due night queues one `repo_hunt` case per repo with a `hunt:` block, on the default branch; it runs Screen and tests ×3 like any case, the Hunter proves up to 5 leads, and Deliver queues each confirmed bug as a `repo_bug` case (deduped by fingerprint); suspected ones stay in the report | works; trigger and enqueue tested, the live case path is shared with `pr_review` | `src/schedule/live-tick.ts`, `src/stages/stages.ts`, `src/hunt/repo-hunt.ts` |
 
 A repo's `witness:` block names the app image, command, built-app folder, port and the offline build command;
 journeys are `witness/journeys/<repo>/<name>.ts` (a default export taking the page and `{ baseUrl }`).

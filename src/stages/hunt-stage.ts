@@ -1,6 +1,6 @@
 import type { JsonObject } from "@future-agi/omega-core";
 import { z } from "zod";
-import { HUNT_PR_MAX_LEADS } from "../constants.js";
+import { HUNT_PR_MAX_LEADS, HUNT_REPO_MAX_LEADS } from "../constants.js";
 import { FindingSchema, LeadSchema, findingId, type Finding } from "../hunt/finding.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch } from "./stage-epoch.js";
@@ -18,7 +18,7 @@ export async function huntPr(ctx: CaseContext, args: StageArgs): Promise<JsonObj
   }
   await requireScreened(ctx, "change", args, "run_tirion");
   const leadEpoch = await runStageEpoch(ctx, "change", [
-    { id: "hunt-leads", kind: "activity", run: async () => ({ leads: JSON.parse(JSON.stringify((await hunt.leads()).slice(0, HUNT_PR_MAX_LEADS))) as JsonObject[] }) },
+    { id: "hunt-leads", kind: "activity", run: async () => ({ leads: JSON.parse(JSON.stringify((await hunt.leads()).slice(0, ctx.payload.kind === "repo_hunt" ? HUNT_REPO_MAX_LEADS : HUNT_PR_MAX_LEADS))) as JsonObject[] }) },
   ], { taskSuffix: "hunt", epochId: "leads" });
   const leads = z.object({ leads: z.array(LeadSchema) }).parse(leadEpoch.results["hunt-leads"]).leads;
   const stepId = (id: string): string => `prove-${id.slice(0, 12)}`;

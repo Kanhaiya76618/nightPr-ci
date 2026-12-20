@@ -67,6 +67,8 @@ export function caseBranch(caseId: string): string {
 }
 
 export const INTEGRATION_BRANCH = "night-integration";
+/** A case target meaning "the repo's default branch, whatever it is called" (resolved when the case runs). */
+export const DEFAULT_BRANCH_REF = "@default";
 
 /** The first hidden marker in a text, or undefined. Parsed without a regex. */
 export function findMarker(text: string): string | undefined {

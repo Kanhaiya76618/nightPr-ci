@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
 import { z } from "zod";
-import { HUNT_PR_MAX_LEADS } from "../constants.js";
+import { HUNT_PR_MAX_LEADS, HUNT_REPO_MAX_LEADS } from "../constants.js";
 import type { GuardPolicy } from "../guard/rules.js";
 import type { Lead } from "../hunt/finding.js";
 import { rankLeads, type SonarHotspotInput, type SonarIssueInput } from "../hunt/leads.js";
@@ -53,7 +53,13 @@ export interface HuntWitnessInput {
 }
 
 export function huntWitnessPorts(input: HuntWitnessInput): Pick<CasePorts, "hunt" | "witness"> {
-  const hunt = input.payload.kind === "pr_review" && input.payload.target?.prNumber !== undefined ? huntPort(input, input.payload.target.prNumber) : undefined;
+  const pr = input.payload.target?.prNumber;
+  let hunt: CasePorts["hunt"];
+  if (input.payload.kind === "pr_review" && pr !== undefined) {
+    hunt = huntPort(input, pr);
+  } else if (input.payload.kind === "repo_hunt") {
+    hunt = huntPort(input, undefined);
+  }
   const witness = witnessPort(input);
   return { ...(hunt === undefined ? {} : { hunt }), ...(witness === undefined ? {} : { witness }) };
 }
@@ -61,12 +67,13 @@ export function huntWitnessPorts(input: HuntWitnessInput): Pick<CasePorts, "hunt
 const IssuesSchema = z.object({ issues: z.array(z.object({ key: z.string(), rule: z.string(), component: z.string(), message: z.string(), type: z.string(), line: z.number().optional() })) });
 const HotspotsSchema = z.object({ hotspots: z.array(z.object({ key: z.string(), ruleKey: z.string(), component: z.string(), message: z.string(), line: z.number().optional() })) });
 
-function huntPort(input: HuntWitnessInput, prNumber: number): NonNullable<CasePorts["hunt"]> {
+/** Leads from SonarQube (the PR's analysis, or the default branch's when `prNumber` is undefined) and lessons. */
+function huntPort(input: HuntWitnessInput, prNumber: number | undefined): NonNullable<CasePorts["hunt"]> {
   return {
     leads: async (): Promise<Lead[]> => {
       const sonar = await sonarLeads(input, prNumber);
       const lessons = await input.recall(`bug ${input.payload.title}`).catch(() => [] as Lesson[]);
-      return rankLeads({ projectKey: input.repo.sonar?.projectKey ?? "", ...sonar, lessons, max: HUNT_PR_MAX_LEADS });
+      return rankLeads({ projectKey: input.repo.sonar?.projectKey ?? "", ...sonar, lessons, max: prNumber === undefined ? HUNT_REPO_MAX_LEADS : HUNT_PR_MAX_LEADS });
     },
     prove: (lead) => proveLead(lead, {
       writeProofTest: async (task) => (await input.tirion({ ...input.tirionOptions, worktree: input.worktree, caseDir: input.caseDir, task })).result,
@@ -88,16 +95,17 @@ function huntPort(input: HuntWitnessInput, prNumber: number): NonNullable<CasePo
 }
 
 /** SonarQube's own analysis of the PR (bugs, vulnerabilities, hotspots); none when there is no project or Sonar is down. */
-async function sonarLeads(input: HuntWitnessInput, prNumber: number): Promise<{ sonarIssues: SonarIssueInput[]; sonarHotspots: SonarHotspotInput[] }> {
+async function sonarLeads(input: HuntWitnessInput, prNumber: number | undefined): Promise<{ sonarIssues: SonarIssueInput[]; sonarHotspots: SonarHotspotInput[] }> {
   const project = input.repo.sonar;
   if (project === undefined || input.sonarToken === undefined || input.sonarToken === "") {
     return { sonarIssues: [], sonarHotspots: [] };
   }
   const client = sonarCloudClient(input.sonarToken, input.fetchImpl);
   const key = encodeURIComponent(project.projectKey);
+  const pr = prNumber === undefined ? "" : `&pullRequest=${prNumber}`;
   try {
-    const issues = IssuesSchema.parse(await client.get(`/api/issues/search?componentKeys=${key}&pullRequest=${prNumber}&types=BUG,VULNERABILITY&resolved=false`));
-    const hotspots = HotspotsSchema.safeParse(await client.get(`/api/hotspots/search?projectKey=${key}&pullRequest=${prNumber}`));
+    const issues = IssuesSchema.parse(await client.get(`/api/issues/search?componentKeys=${key}${pr}&types=BUG,VULNERABILITY&resolved=false`));
+    const hotspots = HotspotsSchema.safeParse(await client.get(`/api/hotspots/search?projectKey=${key}${pr}`));
     return { sonarIssues: issues.issues, sonarHotspots: hotspots.success ? hotspots.data.hotspots : [] };
   } catch (error) {
     input.log.write({ caseId: input.payload.caseId, agent: "Hunter", event: "hunt.sonar_unavailable", detail: error instanceof Error ? error.message : String(error) });

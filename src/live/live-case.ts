@@ -14,6 +14,8 @@ import { mirrorReachability, runGitleaks } from "../sentinel/adapters.js";
 import type { LeakFinding } from "../sentinel/types.js";
 import { DEPENDENCY_COOLDOWN_HOURS } from "../constants.js";
 import { LiveGithub } from "../tools/github-live.js";
+import { DEFAULT_BRANCH_REF } from "../tools/github-port.js";
+import type { CaseCandidate } from "../schedule/sources.js";
 import { runTirion, type FixerRun, type FixerRunOptions } from "../tools/tirion.js";
 import { withSonarMcp } from "../verify/sonar-check.js";
 import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run-case.js";
@@ -85,6 +87,8 @@ export interface LiveCaseDeps {
   readonly env: Env;
   readonly drain?: AbortSignal;
   readonly announce?: (line: string) => void;
+  /** The worker's fair queue: a repo hunt's confirmed bugs become repo_bug cases on it. */
+  readonly enqueue?: (candidates: readonly CaseCandidate[]) => { readonly enqueued: number; readonly deduped: number };
 }
 
 type Repo = WorkspaceConfig["repos"][number];
@@ -219,7 +223,8 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     policy: guardPolicy(repo), fetchImpl: adapters.fetchImpl, ...(sonarToken === undefined ? {} : { sonarToken }),
     recall: ports.recallLessons ?? (async () => []), ...(adapters.docker === undefined ? {} : { docker: adapters.docker }),
   });
-  return { github, ports: { ...ports, ...extra }, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
+  const enqueue = deps.enqueue === undefined ? {} : { enqueue: deps.enqueue };
+  return { github, ports: { ...ports, ...extra, ...enqueue }, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
 }
 
 function tirionOptionsOf(paths: Paths, ws: WorkspaceConfig, adapters: LiveAdapters): Omit<FixerRunOptions, "worktree" | "caseDir" | "task"> {
@@ -253,7 +258,8 @@ async function caseRange(
     pr = { number: target.prNumber, title: pull.title, body: pull.body ?? "" };
     baseRef = pull.base.ref;
   }
-  const headSha = target.sha ?? (await revParse(io.mirror, `refs/heads/${target.ref}`));
+  const ref = target.ref === DEFAULT_BRANCH_REF ? baseRef : target.ref;
+  const headSha = target.sha ?? (await revParse(io.mirror, `refs/heads/${ref}`));
   const baseSha = await mergeBase(io.mirror, `refs/heads/${baseRef}`, headSha);
   const range: Range = { baseSha, headSha, ...(pr === undefined ? {} : { pr }) };
   mkdirSync(io.caseDir, { recursive: true });

@@ -11,7 +11,9 @@ import { runStageEpoch } from "./stage-epoch.js";
 import { auditDiffRecheck, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
 
 /** Case kinds that never get a code change (docs/architecture.md §5). */
-const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error", "pr_review", "security_alert", "unknown"]);
+const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error", "pr_review", "repo_hunt", "security_alert", "unknown"]);
+/** Case kinds the Hunter works on (proof tests) instead of a fix. */
+export const HUNT_KINDS: ReadonlySet<CaseKind> = new Set(["pr_review", "repo_hunt"]);
 
 /** The Detective answers in JSON; anything that isn't a valid Diagnosis fails the stage. */
 export function parseDiagnosis(raw: string | undefined): Diagnosis {
@@ -58,7 +60,7 @@ export async function investigate(ctx: CaseContext, args: StageArgs): Promise<Js
  */
 export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   // A PR under review gets the Hunter (proof tests) instead of a fix.
-  return !quarantined(args) && ctx.payload.kind === "pr_review" && ctx.ports.hunt !== undefined ? huntPr(ctx, args) : fix(ctx, args);
+  return !quarantined(args) && HUNT_KINDS.has(ctx.payload.kind) && ctx.ports.hunt !== undefined ? huntPr(ctx, args) : fix(ctx, args);
 }
 
 async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {

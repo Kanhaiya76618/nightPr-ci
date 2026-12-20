@@ -14,6 +14,8 @@ export const CaseKindSchema = z.enum([
   "dependency_break",
   "sonar_issue",
   "pr_review",
+  /** The nightly repo bug hunt on the default branch: its confirmed findings become `repo_bug` cases. */
+  "repo_hunt",
   "repo_bug",
   "security_alert",
   "infra_error",

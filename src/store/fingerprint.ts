@@ -144,6 +144,7 @@ export function signatureFor(kind: CaseKind, fields: Readonly<Record<string, unk
     case "security_alert":
       return securitySignature(str(fields, "ref"), str(fields, "checkId"));
     case "infra_error":
+    case "repo_hunt":
     case "unknown":
       return str(fields, "summary");
   }

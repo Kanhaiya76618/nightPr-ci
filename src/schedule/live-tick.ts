@@ -4,6 +4,7 @@ import { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import type { CaseQueue } from "../queue/case-queue.js";
 import type { WorkspaceConfig } from "../schemas/config.js";
+import { DEFAULT_BRANCH_REF } from "../tools/github-port.js";
 import { GithubRateLimited } from "../tools/github-live.js";
 import { dueWorkspaces, interleave, markNightRun } from "./nightly.js";
 import {
@@ -52,7 +53,8 @@ export function failureBackoff(failures: number): number {
 export async function liveTick(input: LiveTickInput): Promise<LiveTickResult> {
   const due = new Map(dueWorkspaces(input.paths, input.workspaces, input.now).map((d) => [d.workspaceId, d.dueAt]));
   const results = await Promise.all(input.workspaces.filter((ws) => ws.repos.length > 0).map((ws) => pollWorkspace(input, ws, due.has(ws.id))));
-  const ordered = interleave(results.map((r) => ({ workspaceId: r.workspaceId, items: r.candidates })), Math.floor(input.now.getTime() / DAY_MS));
+  const ordered = interleave(results.map((r) => ({ workspaceId: r.workspaceId, items: [...r.candidates, ...huntCandidates(input, r.workspaceId, due.get(r.workspaceId))] })),
+    Math.floor(input.now.getTime() / DAY_MS));
   let summary: EnqueueSummary = { enqueued: 0, deduped: 0, deferred: 0 };
   for (const candidate of ordered) {
     const ws = input.workspaces.find((w) => w.id === candidate.workspaceId);
@@ -64,6 +66,18 @@ export async function liveTick(input: LiveTickInput): Promise<LiveTickResult> {
   const state = new Map(input.state);
   results.forEach((r) => r.updates.forEach(([key, s]) => state.set(key, s)));
   return { state, polled: results.filter((r) => r.ok).map((r) => r.workspaceId), summary };
+}
+
+/** A due night starts one `repo_hunt` case per repo with a `hunt:` block, on the default branch (its id names the night). */
+function huntCandidates(input: LiveTickInput, workspaceId: string, dueAt: string | undefined): CaseCandidate[] {
+  const ws = input.workspaces.find((w) => w.id === workspaceId);
+  if (ws === undefined || dueAt === undefined) {
+    return [];
+  }
+  return ws.repos.filter((r) => r.hunt !== undefined).map((r) => ({
+    workspaceId, repo: r.name, kind: "repo_hunt" as const, priority: "low" as const,
+    title: `Repo bug hunt on ${r.name}`, signature: { summary: `hunt:${r.name}:${dueAt}` }, target: { ref: DEFAULT_BRANCH_REF },
+  }));
 }
 
 interface WorkspaceResult {

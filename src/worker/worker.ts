@@ -11,6 +11,7 @@ import type { Config } from "../schemas/config.js";
 import { ReplayGithub, type ReplayEffect } from "../tools/replay-github.js";
 import { runCase, type CaseOutcome } from "../workflow/run-case.js";
 import { realAdapters, runLiveCase } from "../live/live-case.js";
+import { enqueueCandidates, type CaseCandidate } from "../schedule/sources.js";
 
 export interface WorkerOptions {
   readonly paths: Paths;
@@ -81,7 +82,9 @@ async function work(
   }, LEASE_RENEW_MS);
   let outcome: CaseOutcome;
   try {
-    outcome = await runLeased(options, journal, log, lease, AbortSignal.any([drain, lost.signal]));
+    const tz = options.config.workspaces.find((w) => w.id === payload.workspaceId)?.schedule?.tz ?? "UTC";
+    const enqueue = (c: readonly CaseCandidate[]) => enqueueCandidates(queue, log, c, new Date(), tz);
+    outcome = await runLeased(options, journal, log, lease, AbortSignal.any([drain, lost.signal]), enqueue);
   } catch (error) {
     outcome = { status: "failed", error: errorText(error) };
   } finally {
@@ -98,11 +101,12 @@ async function runLeased(
   log: NightLog,
   lease: CaseLease,
   signal: AbortSignal,
+  enqueue: (c: readonly CaseCandidate[]) => { enqueued: number; deduped: number },
 ): Promise<CaseOutcome> {
   const { payload } = lease;
   if (payload.replayDir === undefined) {
     if (options.live === true) {
-      return runLiveCase(payload, { paths: options.paths, config: options.config, journal, log, adapters: realAdapters(), env: process.env, drain: signal, announce: say });
+      return runLiveCase(payload, { paths: options.paths, config: options.config, journal, log, adapters: realAdapters(), env: process.env, drain: signal, announce: say, enqueue });
     }
     const error = "live cases run only under nightcrawler start --live";
     log.write({ caseId: payload.caseId, agent: "Watchman", stage: "trigger", event: "case.needs_person", detail: error });
