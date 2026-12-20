@@ -39,7 +39,7 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 | Historian: closed PRs with files and reviews (read-only, ETags), facts, lessons from a `tools: []` model step, stored per workspace and repo; top lessons go into Tirion's prompt and a "Learned from" list into PR text | `src/memory/` | `FileMemoryStore`, `createTenantScopedMemoryStore`, `createProvenanceStampingMemoryStore`, `createExplainableMemoryStore`, `createMemoryWriteGate` |
 | Morning report from the night log, written once (`nightcrawler report <ws> [night]`) | `src/report/` | journaled activity |
 | Read-only Fastify API over a SQLite read model (`state/nc.sqlite`), workspace from the token, SSE with `Last-Event-ID` | `src/api/`, `src/store/read-model.ts` | |
-| UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D | `ui/` | |
+| UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D (3D in M4b) | `ui/` | |
 
 ### M3.5 (live wiring)
 
@@ -83,6 +83,16 @@ The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and publi
 
 A repo's `witness:` block names the app image, command, built-app folder, port and the offline build command;
 journeys are `witness/journeys/<repo>/<name>.ts` (a default export taking the page and `{ baseUrl }`).
+
+### M4b (Glim, the guide)
+
+| Piece | Status | Where |
+|---|---|---|
+| Glim in 3D with `three` 0.187.0 and `@react-three/fiber` 9.8.2 (pinned, checked: known maintainers, no install scripts, no OSV advisories): procedural head with visor, headlamp (red in quarantine) and moon notch; seven frosted-glass segments glowing with the seven stage statuses; moods as eye shapes only; about 4.5k triangles, no textures or model files | works, body plan tested; **not yet checked by eye in a browser** | `ui/src/guide/Glim3D.tsx`, `ui/src/guide/body.ts` |
+| Cost: its own lazy chunk (the main bundle doesn't load three.js), pixel ratio capped at 1.5, `frameloop="demand"` with at most 30 fps while animating, nothing drawn while the tab is hidden | works, policy tested | `ui/src/guide/render-policy.ts` |
+| 2D SVG fallback without WebGL, with `prefers-reduced-motion`, after a lost WebGL context, or with animation turned off (a button next to Glim, kept per browser) | works | `ui/src/guide/Glim.tsx`, `ui/src/guide/Glim2D.tsx` |
+| Bubbles: narration events only, with their source link, mirrored in an `aria-live` region; segment meaning in text | works, tested | `ui/src/guide/guideState.ts`, `ui/src/guide/Glim.tsx` |
+| First-visit tour: queue, pipeline, Night Theatre, morning report, Needs you; Next, Skip and Esc; seen state kept per browser | works, logic tested; the report stop has no page to highlight yet, so it shows its card only | `ui/src/guide/tour.ts`, `ui/src/guide/GuideTour.tsx` |
 
 ## Requirements
 
