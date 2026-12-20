@@ -50,7 +50,8 @@ export interface CaseContext {
   readonly journal: OmegaDurableTaskJournalStore;
   readonly github: GithubPort;
   readonly log: NightLog;
-  readonly fixture: ReplayFixture;
+  /** Replay mode only: the recording (live cases carry their signature in the payload). */
+  readonly fixture?: ReplayFixture;
   readonly ports: CasePorts;
   readonly audit: OmegaAuditLogStore;
   readonly policy: GuardPolicy;

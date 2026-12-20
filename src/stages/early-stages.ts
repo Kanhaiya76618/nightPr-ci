@@ -16,7 +16,7 @@ export async function trigger(ctx: CaseContext): Promise<JsonObject> {
       id: "fingerprint",
       kind: "compute",
       run: () => {
-        const id = fingerprint(workspaceId, repo, kind, signatureFor(kind, ctx.fixture.case.signature));
+        const id = fingerprint(workspaceId, repo, kind, signatureFor(kind, ctx.payload.signature ?? ctx.fixture?.case.signature ?? {}));
         if (id !== caseId) {
           throw new Error(`case id ${caseId} does not match its fingerprint ${id}`);
         }

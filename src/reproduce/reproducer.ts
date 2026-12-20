@@ -47,13 +47,17 @@ export function createTestSandbox(spec: SandboxSpec, worktree: string): Sandbox 
 
 /** Run the repo's test command once in the sandbox and record the exact failing tests. */
 export async function runTestsOnce(sandbox: Pick<Sandbox, "run">, command: string): Promise<TestRun> {
+  return (await runTestsWithOutput(sandbox, command)).run;
+}
+
+/** One run, plus its combined output (the excerpt the Detective and Tirion read, as data). */
+export async function runTestsWithOutput(sandbox: Pick<Sandbox, "run">, command: string): Promise<{ run: TestRun; output: string }> {
   const started = Date.now();
   const result = await sandbox.run({ command: "sh", args: ["-c", command], timeoutMs: TEST_RUN_TIMEOUT_MS });
+  const output = `${result.stdout}\n${result.stderr}`;
   return {
-    exitCode: result.exitCode,
-    failingTests: parseFailingTests(`${result.stdout}\n${result.stderr}`),
-    durationMs: Date.now() - started,
-    timedOut: result.timedOut,
+    run: { exitCode: result.exitCode, failingTests: parseFailingTests(output), durationMs: Date.now() - started, timedOut: result.timedOut },
+    output,
   };
 }
 

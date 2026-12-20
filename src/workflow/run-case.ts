@@ -5,6 +5,7 @@ import {
   ToolRegistry,
   type AgentWorkflowRunOutput,
   type AgentWorkflowStreamEvent,
+  type ModelProvider,
   type OmegaDurableTaskJournalStore,
 } from "@future-agi/omega-core";
 import { scriptedModel } from "@future-agi/omega-core/testing";
@@ -34,7 +35,10 @@ export interface RunCaseDeps {
   readonly journal: OmegaDurableTaskJournalStore;
   readonly github: GithubPort;
   readonly log: NightLog;
-  readonly fixture: ReplayFixture;
+  /** Replay mode: the recording. Live mode passes `ports` and `detective` instead. */
+  readonly fixture?: ReplayFixture;
+  /** Live mode: the Detective's model provider (replay mode uses the recorded answer). */
+  readonly detective?: ModelProvider;
   /** Abort to stop after the current stage (graceful stop); the checkpoint keeps the progress. */
   readonly drain?: AbortSignal;
   /** Where the resume line is printed besides the log (the console). */
@@ -63,9 +67,10 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
   }
   const ctx = buildContext(payload, deps, saved);
   const message = saved === undefined ? undefined : await announceResume(ctx, saved, deps.announce);
-  const detective = detectiveSpec(REPLAY_DETECTIVE_MODEL);
+  const provider = detectiveProvider(deps);
+  const detective = detectiveSpec(provider.id);
   const runner = new AgentWorkflowRunner({
-    runtime: caseRuntime(ctx, deps.fixture),
+    runtime: caseRuntime(ctx, provider),
     journal: false, // our journaled epochs inside each stage are the journal (docs/research.md §2, limit 5)
     agents: [detective],
     onEvent: (event) => onWorkflowEvent(ctx, file, event),
@@ -82,15 +87,36 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
   return settle(ctx, out, message, deps.drain);
 }
 
+/** Replay: Omega's scripted model answering with the recorded diagnosis. Live: the provider passed in. */
+function detectiveProvider(deps: RunCaseDeps): ModelProvider {
+  if (deps.detective !== undefined) {
+    return deps.detective;
+  }
+  if (deps.fixture === undefined) {
+    throw new Error("a case needs a recording or a Detective model");
+  }
+  return scriptedModel({ id: REPLAY_DETECTIVE_MODEL, turns: [JSON.stringify(deps.fixture.detective)] });
+}
+
+function defaultPorts(payload: CasePayload, deps: RunCaseDeps): CasePorts {
+  if (deps.ports !== undefined) {
+    return deps.ports;
+  }
+  if (deps.fixture === undefined) {
+    throw new Error("a case needs a recording or live ports");
+  }
+  return {
+    ...replayPorts(deps.fixture),
+    recallLessons: (query: string) => recallLessons(openLessonStore(deps.paths, payload.workspaceId, payload.repo), query),
+  };
+}
+
 function buildContext(payload: CasePayload, deps: RunCaseDeps, saved: SavedCheckpoint | undefined): CaseContext {
   const { workspaceId } = payload;
   return {
     ...deps,
     payload,
-    ports: deps.ports ?? {
-      ...replayPorts(deps.fixture),
-      recallLessons: (query: string) => recallLessons(openLessonStore(deps.paths, workspaceId, payload.repo), query),
-    },
+    ports: defaultPorts(payload, deps),
     audit: openAuditLedger(deps.paths, workspaceId),
     policy: deps.policy ?? DEFAULT_GUARD_POLICY,
     flags: { untrustedText: saved === undefined ? false : savedUntrusted(saved) },
@@ -99,11 +125,8 @@ function buildContext(payload: CasePayload, deps: RunCaseDeps, saved: SavedCheck
 }
 
 /** The case's Omega runtime: the stage tools, the Detective's model, and the guard on every model tool call. */
-function caseRuntime(ctx: CaseContext, fixture: ReplayFixture): OmegaRuntime {
-  // Replay mode: the Detective's model is Omega's scripted model answering with the recorded diagnosis.
-  const providers = new ProviderRegistry().register(
-    scriptedModel({ id: REPLAY_DETECTIVE_MODEL, turns: [JSON.stringify(fixture.detective)] }),
-  );
+function caseRuntime(ctx: CaseContext, provider: ModelProvider): OmegaRuntime {
+  const providers = new ProviderRegistry().register(provider);
   const tools = new ToolRegistry();
   for (const t of stageTools(ctx)) {
     tools.register(t);
