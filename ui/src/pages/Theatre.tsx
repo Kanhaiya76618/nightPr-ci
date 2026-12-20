@@ -1,11 +1,11 @@
 import { api } from "../api.js";
 import { href } from "../route.js";
-import { Player } from "../theatre/ReplayPlayer.js";
 import { EmptyState, Skeleton } from "../ui/EmptyState.js";
 import { errorText, useLoad } from "../ui/useLoad.js";
+import { WitnessBrowser } from "../witness/WitnessBrowser.js";
 import { NarrationList } from "./case-panels.js";
 
-/** Night Theatre: the case's narrated steps with their sources, next to the Chromium player. */
+/** Night Theatre: the Witness browser (live while Verify runs, replay after), and the case's narrated steps. */
 export function TheatreTab({ ws, id, tick }: { readonly ws: string; readonly id: string | undefined; readonly tick: number }) {
   const { data, error } = useLoad(async () => (id === undefined ? undefined : api.case(ws, id)), `${ws}:${id ?? ""}:${tick}`);
   if (id === undefined) {
@@ -18,14 +18,12 @@ export function TheatreTab({ ws, id, tick }: { readonly ws: string; readonly id:
     return <Skeleton rows={6} />;
   }
   return (
-    <section className="theatre-columns" aria-label="Night Theatre">
+    <section className="theatre-tab" aria-label="Night Theatre">
+      <WitnessBrowser ws={ws} caseId={id} stages={data.stages} narration={data.narration} tick={tick} />
+      <h3>What the crew said</h3>
       {data.narration.length === 0
         ? <EmptyState text="Nothing narrated for this case yet." action={{ href: href.case(ws, id), label: "Back to the case" }} />
         : <NarrationList items={data.narration} />}
-      <div>
-        <h3>Chromium player</h3>
-        <Player narration={data.narration} frames={data.frames ?? []} />
-      </div>
     </section>
   );
 }

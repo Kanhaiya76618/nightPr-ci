@@ -7,6 +7,7 @@ import { formatDuration, titleCase } from "../stage-cell.js";
 import { Status } from "../status.js";
 import { EmptyState, Skeleton } from "../ui/EmptyState.js";
 import { errorText, useLoad } from "../ui/useLoad.js";
+import { WitnessBrowser } from "../witness/WitnessBrowser.js";
 import { RunTimeline } from "./RunTimeline.js";
 import { SafetyStrip } from "./SafetyStrip.js";
 import { StagePanel } from "./StagePanel.js";
@@ -126,6 +127,7 @@ function CaseCard(p: CaseViewProps & { readonly c: CaseDetail; readonly lines: r
           lines={p.lines.filter((l) => l.stage === panel.stage)}
         />
       )}
+      {panel?.stage === "verify" ? <WitnessBrowser ws={p.ws} caseId={c.caseId} stages={stages} narration={c.narration} tick={p.tick} /> : null}
       <SafetyStrip ws={p.ws} facts={facts} lines={p.lines} />
     </article>
   );

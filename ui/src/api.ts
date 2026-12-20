@@ -1,7 +1,15 @@
 import type { CrewEvent } from "./guide/guideState.js";
 import type { LogLine } from "./log-model.js";
-import type { FrameRef } from "./theatre/player.js";
 import { getToken } from "./token.js";
+import type { LiveRecord, WitnessRunData } from "./witness/witness-model.js";
+
+/** A Witness frame as a URL on the API (the bytes are fetched only when shown). */
+export interface FrameRef {
+  readonly ts: string;
+  readonly url: string;
+  readonly label: string;
+  readonly journey: string;
+}
 
 /** The UI only reads: every call is a GET to the read-only API. The token stays in a header. */
 export interface CaseRow {
@@ -60,6 +68,8 @@ export const api = {
   workspaces: () => get<{ workspaces: string[] }>("/api/workspaces").then((r) => r.workspaces),
   cases: (ws: string) => get<{ cases: CaseRow[] }>(`/api/ws/${encodeURIComponent(ws)}/cases`).then((r) => r.cases),
   case: (ws: string, id: string) => get<CaseDetail>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}`),
+  /** The case's saved Witness run (frames as URLs and actions), for replay. */
+  witness: (ws: string, id: string) => get<WitnessRunData>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}/witness`),
   /** The morning report's markdown for one night. */
   report: async (ws: string, night: string): Promise<string> => {
     const path = `/api/ws/${encodeURIComponent(ws)}/reports/${encodeURIComponent(night)}`;
@@ -91,6 +101,51 @@ const objectUrls = new Map<string, string>();
  * The workspace's SSE stream, read with fetch so the token can go in a header (EventSource can't send one).
  * Reconnects with `Last-Event-ID`; `onLost` fires when the stream drops. Returns a stop function.
  */
+interface SseMessage {
+  readonly event: string;
+  readonly id?: string;
+  readonly data?: string;
+}
+
+/** Read an SSE response to its end, one message at a time. */
+async function readSse(res: Response, onMessage: (m: SseMessage) => void): Promise<void> {
+  const reader = res.body?.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const chunk = await reader?.read();
+    if (chunk === undefined || chunk.done) {
+      return;
+    }
+    buffer += decoder.decode(chunk.value, { stream: true });
+    let end = buffer.indexOf("\n\n");
+    while (end >= 0) {
+      const lines = buffer.slice(0, end).split("\n");
+      buffer = buffer.slice(end + 2);
+      const field = (name: string): string | undefined => lines.find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2);
+      const id = field("id");
+      const data = field("data");
+      onMessage({ event: field("event") ?? "message", ...(id === undefined ? {} : { id }), ...(data === undefined ? {} : { data }) });
+      end = buffer.indexOf("\n\n");
+    }
+  }
+}
+
+/** The case's live Witness stream: each frame (a URL), action and new run as it happens. Returns a stop function. */
+export function streamWitness(ws: string, id: string, onRecord: (r: LiveRecord) => void): () => void {
+  const controller = new AbortController();
+  const kinds = new Set(["run", "frame", "drop", "action"]);
+  const path = `/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}/witness/live`;
+  void fetch(path, { headers: headers(), signal: controller.signal })
+    .then((res) => readSse(res, (m) => {
+      if (kinds.has(m.event) && m.data !== undefined) {
+        onRecord({ ...(JSON.parse(m.data) as object), kind: m.event } as LiveRecord);
+      }
+    }))
+    .catch(() => undefined);
+  return () => controller.abort();
+}
+
 export function streamEvents(ws: string, onEvent: (e: Narration & LogLine) => void, onLost: () => void): () => void {
   const controller = new AbortController();
   let lastId = "0";
@@ -99,31 +154,15 @@ export function streamEvents(ws: string, onEvent: (e: Narration & LogLine) => vo
       headers: { ...headers(), "last-event-id": lastId },
       signal: controller.signal,
     });
-    const reader = res.body?.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const chunk = await reader?.read();
-      if (chunk === undefined || chunk.done) {
-        break;
+    await readSse(res, (m) => {
+      if (m.id !== undefined) {
+        lastId = m.id;
       }
-      buffer += decoder.decode(chunk.value, { stream: true });
-      let end = buffer.indexOf("\n\n");
-      while (end >= 0) {
-        const frame = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const id = frame.split("\n").find((l) => l.startsWith("id: "));
-        const data = frame.split("\n").find((l) => l.startsWith("data: "));
-        if (id !== undefined) {
-          lastId = id.slice(4);
-        }
-        // Frame events are URLs for the Theatre; they aren't crew events for Glim.
-        if (data !== undefined && !frame.includes("event: reload") && !frame.includes("event: frame")) {
-          onEvent(JSON.parse(data.slice(6)) as Narration & LogLine);
-        }
-        end = buffer.indexOf("\n\n");
+      // Frame events are URLs for the Theatre; they aren't crew events for Glim.
+      if (m.data !== undefined && m.event !== "reload" && m.event !== "frame") {
+        onEvent(JSON.parse(m.data) as Narration & LogLine);
       }
-    }
+    });
   };
   const loop = async (): Promise<void> => {
     while (!controller.signal.aborted) {
