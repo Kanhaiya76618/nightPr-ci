@@ -152,30 +152,89 @@ export function crewStatus(executors: readonly Executor[]): string {
   return `${executors.length} ${executors.length === 1 ? "worker" : "workers"}`;
 }
 
+/** The crew status in plain words, for Glim on its ledge when no case is open. */
+export function crewSentence(executors: readonly Executor[], ws: string): string {
+  if (executors.length === 0) {
+    return `No worker has checked in yet. Once the crew starts, I'll keep watch over ${ws} here.`;
+  }
+  const n = executors.length;
+  const onDuty = `${n} ${n === 1 ? "worker" : "workers"} on duty`;
+  const busy = executors.filter((e) => e.busy);
+  if (busy.length === 0) {
+    return `${onDuty}, ${n === 1 ? "idle" : "all idle"}. I'm watching ${ws} for the next case.`;
+  }
+  const cases = busy.map((e) => `#${e.caseId ?? "?"}`).join(", ");
+  const idle = n - busy.length;
+  return `${onDuty}: ${busy.length} busy (${busy.length === 1 ? "case" : "cases"} ${cases})${idle === 0 ? "" : `, ${idle} idle`}.`;
+}
+
 export interface WatchLine {
   readonly ts: string;
   readonly text: string;
+  /** How many identical checks this line stands for (shown as "×4"). */
+  readonly count: number;
 }
 
 /** Most Repo watch lines shown. */
 export const REPO_WATCH_MAX = 20;
+/** Longest Repo watch line before it is cut. */
+const WATCH_LINE_MAX = 90;
 
-/** What the Watchman checked and decided, newest first, one line each ("19:42 case opened: …"). */
-export function repoWatch(lines: readonly LogLine[]): readonly WatchLine[] {
-  const said = (l: LogLine): string => {
-    if (l.event === "case.enqueued") {
+const after = (text: string, marker: string): string | undefined => {
+  const at = text.lastIndexOf(marker);
+  return at < 0 ? undefined : text.slice(at + marker.length);
+};
+
+/** `<repo> <source>: <what>; <more>` as its parts (the Watchman's detail format, src/schedule/live-tick.ts). */
+function parts(detail: string): { readonly where: string; readonly what: string } {
+  const colon = detail.indexOf(": ");
+  const semi = detail.indexOf("; ", colon);
+  return { where: colon < 0 ? "" : detail.slice(0, colon), what: colon < 0 ? detail : detail.slice(colon + 2, semi < 0 ? undefined : semi) };
+}
+
+/** "no night-integration branch on owner/repo" without the repo: the workspace already says which. */
+function withoutRepo(what: string): string {
+  const on = what.lastIndexOf(" on ");
+  return on > 0 && what.slice(on + 4).includes("/") ? what.slice(0, on) : what;
+}
+
+/** One short line per Watchman check: "no night-integration branch, checking every 5 min". */
+function shortWatch(l: LogLine): string {
+  const { where, what } = parts(l.detail);
+  switch (l.event) {
+    case "case.enqueued":
       return `case opened: ${l.detail}`;
-    }
-    if (l.event === "case.deduped") {
+    case "case.deduped":
       return `already has a case: ${l.detail}`;
+    case "source.missing": {
+      const every = after(l.detail, "every ");
+      return `${withoutRepo(what)}${every === undefined ? "" : `, checking every ${every}`}`;
     }
-    return l.event === "narrate" ? `${l.what ?? ""}` : l.detail;
-  };
-  return lines
-    .filter((l) => l.agent === "Watchman" && l.event !== "narrate" && (l.detail !== "" || l.what !== undefined))
-    .map((l) => ({ ts: l.ts, text: said(l) }))
-    .reverse()
-    .slice(0, REPO_WATCH_MAX);
+    case "poll.failed": {
+      const next = after(l.detail, "next try in ");
+      return `${where} check failed${next === undefined ? "" : `, next try in ${next}`}`;
+    }
+    case "poll.rate_limited": {
+      const at = after(l.detail, "next poll at ");
+      return `${where} rate-limited${at === undefined ? "" : `, next poll at ${at.slice(11, 16)}`}`;
+    }
+    default:
+      return l.detail.length > WATCH_LINE_MAX ? `${l.detail.slice(0, WATCH_LINE_MAX - 1)}…` : l.detail;
+  }
+}
+
+/** What the Watchman checked and decided, newest first, one short line each; repeats collapse into one with a count. */
+export function repoWatch(lines: readonly LogLine[]): readonly WatchLine[] {
+  const byText = new Map<string, WatchLine>();
+  for (const l of [...lines].reverse()) {
+    if (l.agent !== "Watchman" || l.event === "narrate" || l.detail === "") {
+      continue;
+    }
+    const text = shortWatch(l);
+    const seen = byText.get(text);
+    byText.set(text, seen === undefined ? { ts: l.ts, text, count: 1 } : { ...seen, count: seen.count + 1 });
+  }
+  return [...byText.values()].slice(0, REPO_WATCH_MAX);
 }
 
 export type CaseGroup = "ci" | "pr" | "hunt" | "other";

@@ -114,6 +114,22 @@ describe("case card words", () => {
       line("narrate", { agent: "Watchman", what: "Queued" }),
       line("step.finished", { agent: "Reproducer", detail: "x" }),
     ];
-    expect(repoWatch(lines).map((w) => w.text)).toEqual(["petclinic sonar: no project", "case opened: CI red on night-integration: T"]);
+    expect(repoWatch(lines).map((w) => w.text)).toEqual(["no project", "case opened: CI red on night-integration: T"]);
+  });
+
+  it("shortens Repo watch lines and collapses repeats into one line with a count", () => {
+    const missing = (): LogLine => line("source.missing", {
+      agent: "Watchman", caseId: null,
+      detail: "petclinic-night checks: no night-integration branch on Kanhaiya76618/spring-petclinic-night; nothing to do, checked again every 5 min",
+    });
+    const lines = [missing(), missing(), line("case.enqueued", { agent: "Watchman", detail: "CI red" }), missing(), missing()];
+    const watch = repoWatch(lines);
+    expect(watch.map((w) => [w.text, w.count])).toEqual([
+      ["no night-integration branch, checking every 5 min", 4],
+      ["case opened: CI red", 1],
+    ]);
+    expect(watch[0]?.ts).toBe(lines[4]?.ts);
+    const many = Array.from({ length: 30 }, (_, i) => line("cases.deferred", { agent: "Watchman", caseId: null, detail: `deferred ${i}` }));
+    expect(repoWatch(many)).toHaveLength(20);
   });
 });
