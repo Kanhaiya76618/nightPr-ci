@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { DOCTOR_COMMAND_TIMEOUT_MS } from "../constants.js";
+import type { DockerBinary } from "../config/docker.js";
 import { checkSecrets } from "../config/secrets.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { OSV_QUERYBATCH_URL } from "../sentinel/adapters.js";
@@ -27,10 +28,11 @@ export interface DoctorDeps {
   /** Run a command; true when it exits 0. */
   readonly run: (command: string, args: readonly string[]) => Promise<boolean>;
   readonly fetchImpl: typeof fetch;
+  /** The docker binary resolved at start-up (never looked up on PATH). */
+  readonly docker: DockerBinary;
 }
 
 const TOOLS: readonly { check: string; command: string; args: readonly string[]; fix: string }[] = [
-  { check: "docker", command: "docker", args: ["info"], fix: "Docker is not running" },
   { check: "tirion", command: "tirion", args: ["--version"], fix: "tirion is not on PATH" },
   { check: "git", command: "git", args: ["--version"], fix: "git is not on PATH" },
   { check: "gitleaks", command: "gitleaks", args: ["version"], fix: "gitleaks is not on PATH" },
@@ -44,12 +46,21 @@ const ok = (check: string, detail: string): DoctorRow => ({ check, status: "ok",
 const fail = (check: string, detail: string): DoctorRow => ({ check, status: "fail", detail });
 
 /** The local tools a live case needs (Docker, tirion, git, gitleaks), one row each. */
-export function toolRows(run: DoctorDeps["run"]): Promise<DoctorRow[]> {
-  return Promise.all(TOOLS.map(async (t) => ((await run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
+export async function toolRows(run: DoctorDeps["run"], docker: DockerBinary): Promise<DoctorRow[]> {
+  const rest = await Promise.all(TOOLS.map(async (t) => ((await run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
+  return [await dockerRow(run, docker), ...rest];
+}
+
+/** Docker at its resolved absolute path: missing, not running, or reachable. */
+async function dockerRow(run: DoctorDeps["run"], docker: DockerBinary): Promise<DoctorRow> {
+  if ("error" in docker) {
+    return fail("docker", docker.error);
+  }
+  return (await run(docker.path, ["info"])) ? ok("docker", `reachable (${docker.path})`) : fail("docker", "Docker is not running");
 }
 
 export async function runDoctor(deps: DoctorDeps): Promise<DoctorRow[]> {
-  const tools = await toolRows(deps.run);
+  const tools = await toolRows(deps.run, deps.docker);
   const problems = checkSecrets(deps.config, deps.env);
   const secrets = problems.length === 0 ? ok("secrets", "every variable nightcrawler.yml names is set") : fail("secrets", problems.join("; "));
   const repos = await Promise.all(deps.config.workspaces.flatMap((ws) => ws.repos.map((repo) => repoRows(deps, ws, repo))));

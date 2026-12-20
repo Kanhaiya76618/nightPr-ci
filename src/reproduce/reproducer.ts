@@ -1,5 +1,6 @@
 import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-agi/omega-core";
 import { TEST_RUN_TIMEOUT_MS } from "../constants.js";
+import { dockerBinary, requireDocker } from "../config/docker.js";
 import type { TestRun } from "../schemas/case.js";
 
 export type { TestRun } from "../schemas/case.js";
@@ -14,9 +15,10 @@ export interface SandboxSpec {
  * The build and test container (SPEC §8): Omega's DockerSandbox with no network, nothing inherited from our
  * environment and no secrets. Only the worktree is mounted.
  */
-export function testSandboxPolicy(spec: SandboxSpec, worktree: string): DockerSandboxPolicy {
+export function testSandboxPolicy(spec: SandboxSpec, worktree: string, dockerExecutable?: string): DockerSandboxPolicy {
   const policy: DockerSandboxPolicy = {
     mode: "docker",
+    ...(dockerExecutable === undefined ? {} : { dockerExecutable }),
     image: spec.image,
     root: worktree,
     network: "none",
@@ -41,8 +43,9 @@ export function assertSafeTestPolicy(policy: DockerSandboxPolicy): void {
   }
 }
 
-export function createTestSandbox(spec: SandboxSpec, worktree: string): Sandbox {
-  return new DockerSandbox(testSandboxPolicy(spec, worktree));
+/** The test container, run by the docker binary at an absolute path (never looked up on PATH). */
+export function createTestSandbox(spec: SandboxSpec, worktree: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {
+  return new DockerSandbox(testSandboxPolicy(spec, worktree, dockerExecutable));
 }
 
 /** Run the repo's test command once in the sandbox and record the exact failing tests. */

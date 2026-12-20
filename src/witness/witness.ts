@@ -152,9 +152,12 @@ export function witnessStep(run: () => Promise<JourneyResult>, label: "before" |
   };
 }
 
-/** The real `docker` CLI, no shell; the runner's output is the result channel, so a non-zero exit is data. */
-export const dockerRun: DockerRun = (args) => new Promise((resolve) => {
-  execFile("docker", args, { timeout: WITNESS_APP_READY_MS + WITNESS_JOURNEY_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+/**
+ * The docker CLI at an absolute path (resolved once, never from PATH), no shell; the runner's output is the
+ * result channel, so a non-zero exit is data.
+ */
+export const dockerRunner = (binary: string): DockerRun => (args) => new Promise((resolve) => {
+  execFile(binary, args, { timeout: WITNESS_APP_READY_MS + WITNESS_JOURNEY_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     resolve({ code: exitCodeOf(error), stdout: String(stdout), stderr: String(stderr) });
   });
 });

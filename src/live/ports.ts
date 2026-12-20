@@ -39,6 +39,8 @@ export interface LivePortsInput {
     readonly organization: string;
     readonly projectKey: string;
     readonly mcpImage?: string;
+    /** Absolute path of the docker binary that starts the MCP server container. */
+    readonly docker?: string;
     readonly mcp: SonarMcpRunner;
   };
   readonly fetchImpl: typeof fetch;
@@ -96,13 +98,16 @@ async function sonarCheck(input: LivePortsInput, changeSet: ChangeSet): Promise<
   if (sonar.mcpImage === undefined) {
     return { status: "skipped", newIssues: [], reason: "no pinned SonarQube MCP Server image (NC_SONAR_MCP_IMAGE)" };
   }
+  if (sonar.docker === undefined) {
+    return { status: "skipped", newIssues: [], reason: "no docker binary for the SonarQube MCP Server (set NC_DOCKER_PATH)" };
+  }
   const files = await Promise.all(changeSet.files.filter((f) => f.status !== "D").map(async (f) => ({
     path: f.path,
     base: await fileAt(input.worktree, changeSet.baseSha, f.path),
     fix: readFileSync(path.join(input.worktree, f.path), "utf8"),
   })));
   const server: McpServerConfig = {
-    command: "docker",
+    command: sonar.docker,
     args: ["run", "--init", "-i", "--rm", "-e", "SONARQUBE_TOKEN", "-e", "SONARQUBE_ORG", sonar.mcpImage],
     env: { SONARQUBE_TOKEN: sonar.token, SONARQUBE_ORG: sonar.organization, PATH: process.env["PATH"] ?? "" },
   };

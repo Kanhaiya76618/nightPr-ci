@@ -22,7 +22,7 @@ function deps(over: Partial<DoctorDeps> & { fake?: FakeGithub; sonarValid?: bool
     }
     return fake.fetch(input, init);
   }) as unknown as typeof fetch;
-  return { config, env, run: async () => true, fetchImpl, ...over };
+  return { config, env, run: async () => true, fetchImpl, docker: { path: "/usr/local/bin/docker" }, ...over };
 }
 
 const statusOf = (rows: Awaited<ReturnType<typeof runDoctor>>, check: string) => rows.find((r) => r.check === check)?.status;
@@ -37,7 +37,7 @@ describe("nightcrawler doctor", () => {
   });
 
   it("fails a tool that isn't running or on PATH", async () => {
-    const rows = await runDoctor(deps({ run: async (cmd) => cmd !== "docker" && cmd !== "tirion" }));
+    const rows = await runDoctor(deps({ run: async (cmd) => cmd !== "/usr/local/bin/docker" && cmd !== "tirion" }));
     expect(statusOf(rows, "docker")).toBe("fail");
     expect(statusOf(rows, "tirion")).toBe("fail");
     expect(statusOf(rows, "git")).toBe("ok");

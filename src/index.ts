@@ -11,6 +11,7 @@ import { runApi } from "./api/server.js";
 import { errorText, say, warn } from "./cli/output.js";
 import { loadConfig } from "./config/load.js";
 import { loadDotenv } from "./config/secrets.js";
+import { dockerBinary } from "./config/docker.js";
 import { doctorTable, runCommand, runDoctor } from "./live/doctor.js";
 import { prepareLiveSecrets } from "./live/startup.js";
 import { writeRunNow } from "./control/requests.js";
@@ -96,7 +97,7 @@ function warnBadEnvLines(badLines: readonly number[]): void {
 async function doctor(flags: Flags): Promise<number> {
   const { paths, config } = context(flags);
   warnBadEnvLines(loadDotenv(path.join(paths.root, ".env")).badLines);
-  const rows = await runDoctor({ config, env: process.env, run: runCommand, fetchImpl: fetch });
+  const rows = await runDoctor({ config, env: process.env, run: runCommand, fetchImpl: fetch, docker: dockerBinary() });
   say(doctorTable(rows));
   return rows.every((r) => r.status === "ok") ? 0 : 1;
 }

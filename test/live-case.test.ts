@@ -121,6 +121,7 @@ function rig(tripwire = false): Rig {
     detective: () => scriptedModel({ id: "nc-live-detective", turns: [DIAGNOSIS, DIAGNOSIS] }),
     sleep: async () => undefined,
     sonarMcpImage: "sonarsource/sonarqube-mcp:test",
+    dockerBinary: { path: "/usr/local/bin/docker" },
   };
   return {
     paths: new Paths(path.join(root, "crew")), fake, origin, payload, tirionCalls,
@@ -201,7 +202,7 @@ describe("a live case parks in Needs you only for a real block", () => {
 
   it("parks when an adapter is down, with the plain reason doctor gives", async () => {
     const r = rig();
-    const outcome = await run(r, r.adapters({ run: async (command) => command !== "docker" }));
+    const outcome = await run(r, r.adapters({ run: async (command) => command !== "/usr/local/bin/docker" }));
     expect(outcome).toMatchObject({ status: "failed", retryable: false });
     expect(outcome.error).toContain("Docker is not running");
     expect(readLog(r.paths, WS).find((l) => l.event === "case.needs_person")?.detail).toContain("Docker is not running");

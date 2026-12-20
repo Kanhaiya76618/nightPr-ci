@@ -21,9 +21,10 @@ import { withSonarMcp } from "../verify/sonar-check.js";
 import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run-case.js";
 import { runCommand, toolRows } from "./doctor.js";
 import { ensureWorktree, fetchPullHead, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
-import { livePorts, type SonarMcpRunner } from "./ports.js";
+import { livePorts, type LivePortsInput, type SonarMcpRunner } from "./ports.js";
 import { huntWitnessPorts } from "./hunt-witness.js";
-import { dockerRun, type DockerRun } from "../witness/witness.js";
+import { dockerRunner, type DockerRun } from "../witness/witness.js";
+import { dockerBinary, findDocker, requireDocker, type DockerBinary } from "../config/docker.js";
 import { liveScreenInput, liveSentinelPorts } from "./screen-input.js";
 
 /**
@@ -51,6 +52,8 @@ export interface LiveAdapters {
   readonly tirionMcpConfig?: string;
   /** The docker CLI for the Witness (unset: the Witness gate does not run). */
   readonly docker?: DockerRun;
+  /** The docker binary resolved at start-up to an absolute path (never looked up on PATH). */
+  readonly dockerBinary: DockerBinary;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -61,15 +64,17 @@ export function realAdapters(env: Env = process.env): LiveAdapters {
   const image = opt("NC_SONAR_MCP_IMAGE");
   const settings = opt("NC_TIRION_SETTINGS_PATH");
   const mcp = opt("NC_TIRION_MCP_CONFIG");
+  const binary = env === process.env ? dockerBinary() : findDocker(env);
   return {
     run: runCommand,
     fetchImpl: fetch,
     remoteUrl: (repo) => `https://github.com/${repo}.git`,
-    sandbox: createTestSandbox,
+    sandbox: (spec, worktree) => createTestSandbox(spec, worktree, requireDocker(binary)),
+    dockerBinary: binary,
     tirion: runTirion,
     gitleaks: (mirror, base, head) => runGitleaks(mirror, base, head),
     sonarMcp: withSonarMcp,
-    docker: dockerRun,
+    ...("path" in binary ? { docker: dockerRunner(binary.path) } : {}),
     detective: (model, apiKey) => createProviderFromModel(model, { apiKey }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     ...(image === undefined ? {} : { sonarMcpImage: image }),
@@ -158,7 +163,7 @@ async function blockers(payload: CasePayload, deps: LiveCaseDeps): Promise<Ready
   if (payload.target === undefined) {
     problems.push("the case has no target ref");
   }
-  const down = (await toolRows(deps.adapters.run)).filter((r) => r.status === "fail").map((r) => r.detail);
+  const down = (await toolRows(deps.adapters.run, deps.adapters.dockerBinary)).filter((r) => r.status === "fail").map((r) => r.detail);
   problems.push(...down);
   if (problems.length > 0 || repo.sandbox === undefined || repo.commands === undefined) {
     return problems.join("; ");
@@ -207,12 +212,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     }),
     sandboxSpec: ready.sandboxSpec, testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion,
     tirionOptions: tirionOptionsOf(paths, ws, adapters),
-    ...(repo.sonar === undefined || sonarToken === undefined || sonarToken === "" ? {} : {
-      sonar: {
-        token: sonarToken, organization: repo.sonar.organization, projectKey: repo.sonar.projectKey, mcp: adapters.sonarMcp,
-        ...(adapters.sonarMcpImage === undefined ? {} : { mcpImage: adapters.sonarMcpImage }),
-      },
-    }),
+    ...sonarOf(repo, sonarToken, adapters),
     fetchImpl: adapters.fetchImpl, sleep: adapters.sleep,
     recallLessons: (query) => recallLessons(openLessonStore(paths, ws.id, repo.name), query),
     commitMessage: `fix: ${payload.title} (NightCrawler case ${payload.caseId})`,
@@ -225,6 +225,20 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
   });
   const enqueue = deps.enqueue === undefined ? {} : { enqueue: deps.enqueue };
   return { github, ports: { ...ports, ...extra, ...enqueue }, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
+}
+
+/** The repo's SonarQube settings for the live ports, when it has a project and a token. */
+function sonarOf(repo: Repo, token: string | undefined, adapters: LiveAdapters): Pick<LivePortsInput, "sonar"> {
+  if (repo.sonar === undefined || token === undefined || token === "") {
+    return {};
+  }
+  return {
+    sonar: {
+      token, organization: repo.sonar.organization, projectKey: repo.sonar.projectKey, mcp: adapters.sonarMcp,
+      ...(adapters.sonarMcpImage === undefined ? {} : { mcpImage: adapters.sonarMcpImage }),
+      ...("path" in adapters.dockerBinary ? { docker: adapters.dockerBinary.path } : {}),
+    },
+  };
 }
 
 function tirionOptionsOf(paths: Paths, ws: WorkspaceConfig, adapters: LiveAdapters): Omit<FixerRunOptions, "worktree" | "caseDir" | "task"> {
