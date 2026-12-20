@@ -1,4 +1,5 @@
 import type { CrewEvent } from "./guide/guideState.js";
+import type { FrameRef } from "./theatre/player.js";
 
 /** The UI only reads: every call is a GET to the read-only API. The token stays in a header. */
 export interface CaseRow {
@@ -21,6 +22,8 @@ export interface Narration extends CrewEvent {
 export interface CaseDetail extends CaseRow {
   readonly stages: readonly { readonly stage: string; readonly status: string; readonly why: string }[];
   readonly narration: readonly Narration[];
+  /** Witness frames as URLs (static files on the API); the bytes are fetched only when shown. */
+  readonly frames: readonly FrameRef[];
 }
 
 const TOKEN_KEY = "nc-token";
@@ -50,7 +53,23 @@ export const api = {
   workspaces: () => get<{ workspaces: string[] }>("/api/workspaces").then((r) => r.workspaces),
   cases: (ws: string) => get<{ cases: CaseRow[] }>(`/api/ws/${encodeURIComponent(ws)}/cases`).then((r) => r.cases),
   case: (ws: string, id: string) => get<CaseDetail>(`/api/ws/${encodeURIComponent(ws)}/cases/${encodeURIComponent(id)}`),
+  /** An evidence file (a frame) as an object URL, fetched with the token; cached, since evidence never changes. */
+  objectUrl: async (path: string): Promise<string> => {
+    const cached = objectUrls.get(path);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const res = await fetch(path, { headers: headers() });
+    if (!res.ok) {
+      throw new Error(`${path} answered ${res.status}`);
+    }
+    const url = URL.createObjectURL(await res.blob());
+    objectUrls.set(path, url);
+    return url;
+  },
 };
+
+const objectUrls = new Map<string, string>();
 
 /**
  * The workspace's SSE stream, read with fetch so the token can go in a header (EventSource can't send one).
@@ -82,7 +101,8 @@ export function streamEvents(ws: string, onEvent: (e: Narration) => void, onLost
         if (id !== undefined) {
           lastId = id.slice(4);
         }
-        if (data !== undefined && !frame.includes("event: reload")) {
+        // Frame events are URLs for the Theatre; they aren't crew events for Glim.
+        if (data !== undefined && !frame.includes("event: reload") && !frame.includes("event: frame")) {
           onEvent(JSON.parse(data.slice(6)) as Narration);
         }
         end = buffer.indexOf("\n\n");

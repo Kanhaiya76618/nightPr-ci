@@ -20,4 +20,12 @@ th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid #888
 .glim-button { background: none; border: 0; cursor: pointer; padding: 0; }
 .glim-bubble { max-width: 280px; background: #1e1830; color: #fff; padding: 0.5rem; border-radius: 0.5rem; margin-bottom: 0.3rem; }
 .glim-bubble a { color: #cfe8ff; }
+.theatre-columns { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 2fr); gap: 1rem; align-items: start; }
+.player-screen { aspect-ratio: 16 / 9; background: #111; display: flex; align-items: center; justify-content: center; }
+.player-screen img { width: 100%; height: auto; }
+.player-empty { color: #aaa; padding: 1rem; }
+.player-controls { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.4rem; flex-wrap: wrap; }
+.player-controls input[type="range"] { flex: 1; min-width: 8rem; }
+.player-controls button[aria-pressed="true"] { font-weight: bold; }
+.player-caption { margin: 0.4rem 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

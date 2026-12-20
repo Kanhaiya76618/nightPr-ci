@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type CaseDetail, type CaseRow, type Narration } from "./api.js";
 import { STAGE_NAMES } from "./guide/guideState.js";
 import { Status } from "./status.js";
+import { Player } from "./theatre/ReplayPlayer.js";
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
@@ -111,7 +112,13 @@ export function CasePage({ ws, id, tick }: { readonly ws: string; readonly id: s
         ))}
       </ol>
       <h3>Night Theatre</h3>
-      <Theatre narration={data.narration} />
+      <div className="theatre-columns">
+        <Theatre narration={data.narration} />
+        <div>
+          <h4>Replay</h4>
+          <Player narration={data.narration} frames={data.frames ?? []} />
+        </div>
+      </div>
     </section>
   );
 }

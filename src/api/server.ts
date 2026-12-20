@@ -2,7 +2,8 @@ import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-import { hostLog } from "../log/night-log.js";
+import { hostLog, type LogLine } from "../log/night-log.js";
+import { CaseIdSchema } from "../schemas/case.js";
 import { packageRoot, type Paths } from "../paths.js";
 import { IdSchema } from "../schemas/config.js";
 import { eventsAfter, getCase, listCases, MAX_PAGE, openReadModel } from "../store/read-model.js";
@@ -89,6 +90,7 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
     const found = getCase(model(), ws, req.params.caseId);
     return found === undefined ? reply.code(404).send({ error: "not found" }) : found;
   });
+  evidenceRoutes(app, paths, auth);
   app.get<{ Params: { ws: string; night: string } }>("/api/ws/:ws/reports/:night", async (req, reply) => {
     const ws = workspaceOf(auth, req, reply);
     if (ws === undefined) {
@@ -109,6 +111,47 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
   return app;
 }
 
+/** Witness evidence a page may load: frames, screenshots, videos and traces. Nothing else is served. */
+const EVIDENCE_TYPES: Readonly<Record<string, string>> = {
+  ".jpg": "image/jpeg", ".png": "image/png", ".webm": "video/webm", ".zip": "application/zip",
+};
+/** Evidence never changes once written (same path = same run), so browsers may cache it. */
+const EVIDENCE_CACHE = "private, max-age=86400, immutable";
+
+/** Witness frames and evidence files as static files, for the workspace's readers only. */
+function evidenceRoutes(app: FastifyInstance, paths: Paths, auth: ApiAuth): void {
+  app.get<{ Params: { ws: string; caseId: string; "*": string } }>("/api/ws/:ws/cases/:caseId/frames/*", async (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    return ws === undefined ? reply : sendEvidence(reply, paths, ws, req.params.caseId, `frames/${req.params["*"]}`);
+  });
+  app.get<{ Params: { ws: string; caseId: string; "*": string } }>("/api/ws/:ws/cases/:caseId/evidence/*", async (req, reply) => {
+    const ws = workspaceOf(auth, req, reply);
+    return ws === undefined ? reply : sendEvidence(reply, paths, ws, req.params.caseId, req.params["*"]);
+  });
+}
+
+/** A static evidence file of one case, or 404 (unknown case id, other file types, anything leaving the folder). */
+function sendEvidence(reply: FastifyReply, paths: Paths, ws: string, caseId: string, rel: string): FastifyReply {
+  const type = EVIDENCE_TYPES[path.extname(rel)];
+  if (!CaseIdSchema.safeParse(caseId).success || type === undefined || rel.split(/[/\\]/).some((s) => s === ".." || s === "")) {
+    return reply.code(404).send({ error: "not found" });
+  }
+  const root = paths.evidence(ws, caseId);
+  const file = path.resolve(root, rel);
+  if (!file.startsWith(`${root}${path.sep}`) || !existsSync(file)) {
+    return reply.code(404).send({ error: "not found" });
+  }
+  return reply.type(type).header("cache-control", EVIDENCE_CACHE).send(readFileSync(file));
+}
+
+/** One SSE frame for a log line: Witness frames go out as their URL only, never image bytes. */
+function sseFrame(id: number, line: LogLine): string {
+  if (line.event === "witness.frame") {
+    return `id: ${id}\nevent: frame\ndata: ${JSON.stringify({ caseId: line.caseId, ts: line.ts, url: line.detail })}\n\n`;
+  }
+  return `id: ${id}\nevent: ${line.event === "narrate" ? "narrate" : "log"}\ndata: ${JSON.stringify(line)}\n\n`;
+}
+
 /** SSE: backlog after `Last-Event-ID` (or `?after=`), then new rows as they are projected, plus a heartbeat. */
 function streamEvents(req: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply, db: DatabaseSync, ws: string): void {
   let last = Number(req.headers["last-event-id"] ?? req.query.after ?? 0) || 0;
@@ -117,7 +160,7 @@ function streamEvents(req: FastifyRequest<{ Querystring: { after?: string } }>, 
   const flush = (): void => {
     const rows = eventsAfter(db, ws, last);
     for (const r of rows) {
-      reply.raw.write(`id: ${r.id}\nevent: ${r.line.event === "narrate" ? "narrate" : "log"}\ndata: ${JSON.stringify(r.line)}\n\n`);
+      reply.raw.write(sseFrame(r.id, r.line));
       last = r.id;
     }
     if (rows.length === MAX_PAGE) {

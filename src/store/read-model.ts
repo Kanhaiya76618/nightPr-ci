@@ -199,6 +199,7 @@ export function listCases(db: DatabaseSync, workspaceId: string, limit = 50, off
 export interface CaseDetail extends CaseRow {
   readonly stages: readonly { readonly stage: string; readonly status: string; readonly why: string }[];
   readonly narration: readonly LogLine[];
+  readonly frames: readonly FrameRef[];
 }
 
 /** A case with its seven stages (unstarted ones `pending`) and its narration; undefined if not in this workspace. */
@@ -211,7 +212,28 @@ export function getCase(db: DatabaseSync, workspaceId: string, caseId: string): 
   const stages = STAGES.map((s) => stageRows.find((r) => r.stage === s) ?? { stage: s, status: "pending", why: "" });
   const narration = (db.prepare("SELECT line FROM events WHERE workspace_id = ? AND case_id = ? AND event = 'narrate' ORDER BY id LIMIT ?")
     .all(workspaceId, caseId, MAX_PAGE) as { line: string }[]).map((r) => JSON.parse(r.line) as LogLine);
-  return { ...toCase(row), stages, narration };
+  const frames = (db.prepare("SELECT ts, line FROM events WHERE workspace_id = ? AND case_id = ? AND event = 'witness.frame' ORDER BY id LIMIT ?")
+    .all(workspaceId, caseId, MAX_FRAMES) as { ts: string; line: string }[]).flatMap((r) => frameOf(r.ts, (JSON.parse(r.line) as LogLine).detail));
+  return { ...toCase(row), stages, narration, frames };
+}
+
+/** Most frames a case detail lists (after thinning, a long journey still fits). */
+export const MAX_FRAMES = 2_000;
+
+export interface FrameRef {
+  readonly ts: string;
+  readonly url: string;
+  readonly label: string;
+  readonly journey: string;
+}
+
+/** A `witness.frame` line's URL (`/api/ws/<ws>/cases/<id>/frames/<label>/<journey>/<ts>.jpg`) as a frame reference. */
+export function frameOf(ts: string, url: string): FrameRef[] {
+  const parts = url.split("/");
+  const at = parts.indexOf("frames");
+  const label = parts[at + 1];
+  const journey = parts[at + 2];
+  return at < 0 || label === undefined || journey === undefined ? [] : [{ ts, url, label, journey }];
 }
 
 /** Events after `afterId` for one workspace (SSE backlog and live tail). */
