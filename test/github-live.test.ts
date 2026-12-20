@@ -17,7 +17,7 @@ import { NightLog } from "../src/log/night-log.js";
 import { Paths } from "../src/paths.js";
 import type { CaseContext } from "../src/stages/context.js";
 import { runStageEpoch, type StageStep } from "../src/stages/stage-epoch.js";
-import { GithubRefusal, LiveGithub } from "../src/tools/github-live.js";
+import { GithubRateLimited, GithubRefusal, LiveGithub } from "../src/tools/github-live.js";
 import type { ReviewInput } from "../src/tools/github-port.js";
 import { FakeGithub } from "./fake-github.js";
 
@@ -159,6 +159,23 @@ describe("LiveGithub retries", () => {
     const error = (await client(fake).hasLabel(1, "x").catch((e: unknown) => e)) as Error;
     expect(error.message).toBe("GitHub GET /repos/o/r/issues/1/labels answered HTTP 503");
     expect(error.message).not.toContain(TOKEN);
+  });
+
+  it("source reads: 404 and 422 are 'nothing there', and a rate limit throws its reset time instead of sleeping", async () => {
+    const fake = new FakeGithub();
+    let now = 1_000_000;
+    const gh = new LiveGithub({ repo: fake.repo, token: TOKEN, fetchImpl: fake.fetch, sleep: async () => { throw new Error("must not sleep"); }, now: () => now });
+    expect(await gh.getJson("/repos/o/r/commits/night-integration/check-runs")).toBeUndefined();
+    fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/pulls", status: 403, times: 1, headers: { "retry-after": "120" }, message: "secondary rate limit" }];
+    const limited = await gh.getJson("/repos/o/r/pulls").catch((e: unknown) => e);
+    expect(limited).toBeInstanceOf(GithubRateLimited);
+    expect((limited as GithubRateLimited).untilMs).toBe(now + 120_000);
+    now += 1;
+    const before = fake.requests.length;
+    await expect(gh.getJson("/repos/o/r/pulls")).rejects.toBeInstanceOf(GithubRateLimited);
+    expect(fake.requests.length).toBe(before);
+    now += 120_000;
+    expect(await gh.getJson("/repos/o/r/pulls")).toEqual([]);
   });
 
   it("uses ETags: a 304 answer serves the cached body", async () => {

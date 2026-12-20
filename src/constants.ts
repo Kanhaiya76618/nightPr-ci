@@ -64,8 +64,10 @@ export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
 export const POLL_OPEN_PRS = 30;
 export const POLL_SONAR_ISSUES = 100;
 export const MAX_NEW_CASES_PER_NIGHT = 50;
-/** How often the scheduler polls each live repo. */
-export const REPO_POLL_MS = 10 * 60_000;
+/** How often the scheduler reads each live case source (per workspace, repo and source). */
+export const SOURCE_POLL_MS = 5 * 60_000;
+/** A failing source waits SOURCE_POLL_MS, then twice that, and so on, up to this. */
+export const SOURCE_BACKOFF_MAX_MS = 60 * 60_000;
 /** doctor: how long each reachability check may take. */
 export const DOCTOR_COMMAND_TIMEOUT_MS = 10_000;
 /** Live cases: a git fetch or push to the target; a package registry lookup; the failing-output excerpt kept. */

@@ -11,7 +11,7 @@ import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { secret } from "../config/secrets.js";
 import { LiveGithub } from "../tools/github-live.js";
 import { sonarCloudClient } from "../verify/sonar-cloud.js";
-import { liveTick } from "./live-tick.js";
+import { liveTick, type PollState } from "./live-tick.js";
 import type { GithubReader, SonarReader } from "./sources.js";
 
 export interface SchedulerOptions {
@@ -44,15 +44,22 @@ export async function runScheduler(options: SchedulerOptions): Promise<void> {
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
-  let lastPoll: ReadonlyMap<string, number> = new Map();
+  let pollState: PollState = new Map();
+  // One reader per workspace for the scheduler's life: it keeps the ETag cache and the rate-limit state.
+  const readerCache = new Map<string, ReturnType<typeof liveReaders>>();
+  const readers = (ws: WorkspaceConfig): ReturnType<typeof liveReaders> => {
+    const cached = readerCache.get(ws.id) ?? liveReaders(config, ws);
+    readerCache.set(ws.id, cached);
+    return cached;
+  };
   try {
     while (!stopping && !existsSync(paths.stopFile)) {
       for (const ws of config.workspaces) {
         pollWorkspace(paths, queue, ws);
       }
       if (options.live === true) {
-        const tick = await liveTick({ paths, workspaces: config.workspaces, queue, readers: (ws) => liveReaders(config, ws), now: new Date(), lastPoll });
-        lastPoll = tick.lastPoll;
+        const tick = await liveTick({ paths, workspaces: config.workspaces, queue, readers, now: new Date(), state: pollState });
+        pollState = tick.state;
       }
       // The projector: the night logs into the API's read model.
       project(paths, readModel, ids);

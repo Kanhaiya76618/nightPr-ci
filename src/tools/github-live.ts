@@ -20,6 +20,17 @@ export class GithubRefusal extends Error {
   }
 }
 
+/** A case-source read hit GitHub's rate limit; nothing is sent again before `untilMs`. */
+export class GithubRateLimited extends Error {
+  constructor(readonly untilMs: number) {
+    super(`GitHub rate limit: next request after ${new Date(untilMs).toISOString()}`);
+    this.name = "GithubRateLimited";
+  }
+}
+
+/** Answers a case-source read treats as "nothing there": no such branch (422) or resource (404). */
+const MISSING_STATUSES: readonly number[] = [404, 422];
+
 export interface LiveGithubOptions {
   /** `owner/repo` */
   readonly repo: string;
@@ -29,6 +40,7 @@ export interface LiveGithubOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   /** A git transport that uploads the commit's objects (and normally sets the branch) before the ref call. */
   readonly uploadObjects?: (branch: string, sha: string) => Promise<void>;
+  readonly now?: () => number;
 }
 
 /** The only review event this client can send. */
@@ -47,11 +59,15 @@ export class LiveGithub implements GithubPort {
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly etags = new Map<string, { etag: string; body: unknown }>();
+  private readonly now: () => number;
+  /** Set when an answer said the rate limit is used up (`x-ratelimit-remaining: 0`). */
+  private rateLimitedUntil = 0;
 
   constructor(private readonly options: LiveGithubOptions) {
     this.base = options.apiBase ?? "https://api.github.com";
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.now = options.now ?? Date.now;
   }
 
   /** `owner/repo` */
@@ -90,9 +106,15 @@ export class LiveGithub implements GithubPort {
     return (await this.send("GET", `${this.repoPath}/actions/permissions`)).status === 200;
   }
 
-  /** A read-only, ETag-cached GET for the case sources; undefined when GitHub has nothing there (404). */
+  /**
+   * A read-only, ETag-cached GET for the case sources: undefined when GitHub has nothing there (404, 422). A rate
+   * limit throws GithubRateLimited with its reset time instead of sleeping, and nothing is sent before it.
+   */
   async getJson(apiPath: string): Promise<unknown> {
-    return this.get(apiPath, true);
+    if (this.now() < this.rateLimitedUntil) {
+      throw new GithubRateLimited(this.rateLimitedUntil);
+    }
+    return this.get(apiPath, MISSING_STATUSES, false);
   }
 
   async findOpenPrByHead(head: string): Promise<number | undefined> {
@@ -104,7 +126,7 @@ export class LiveGithub implements GithubPort {
   }
 
   async remoteBranchSha(branch: string): Promise<string | undefined> {
-    const body = (await this.get(`${this.repoPath}/git/ref/heads/${refPath(branch)}`, true)) as Json | undefined;
+    const body = (await this.get(`${this.repoPath}/git/ref/heads/${refPath(branch)}`, [404])) as Json | undefined;
     const object = (body?.["object"] ?? {}) as Json;
     return typeof object["sha"] === "string" ? object["sha"] : undefined;
   }
@@ -131,7 +153,7 @@ export class LiveGithub implements GithubPort {
   }
 
   async isAncestor(sha: string, branch: string): Promise<boolean> {
-    const body = (await this.get(`${this.repoPath}/compare/${sha}...${refPath(branch)}`, true)) as Json | undefined;
+    const body = (await this.get(`${this.repoPath}/compare/${sha}...${refPath(branch)}`, [404])) as Json | undefined;
     return body?.["status"] === "ahead" || body?.["status"] === "identical";
   }
 
@@ -245,14 +267,19 @@ export class LiveGithub implements GithubPort {
     return m === undefined ? undefined : () => check(m);
   }
 
-  private async get(path: string, allow404 = false): Promise<unknown> {
+  private async get(path: string, missing: readonly number[] = [], waitOnRateLimit = true): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       const answer = await this.send("GET", path);
-      if (answer.status === 404 && allow404) {
+      if (missing.includes(answer.status)) {
         return undefined;
       }
       if (answer.status < 300) {
         return answer.body;
+      }
+      const until = rateLimitUntil(answer, this.now());
+      if (until !== undefined && !waitOnRateLimit) {
+        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, until);
+        throw new GithubRateLimited(until);
       }
       const wait = this.retryWait(answer, attempt, true);
       if (wait === undefined) {
@@ -288,9 +315,10 @@ export class LiveGithub implements GithubPort {
     if (attempt >= GITHUB_MAX_ATTEMPTS) {
       return undefined;
     }
-    const limited = rateLimitWait(answer);
-    if (limited !== undefined) {
-      return limited;
+    const now = this.now();
+    const until = rateLimitUntil(answer, now);
+    if (until !== undefined) {
+      return Math.min(Math.max(until - now, GITHUB_RETRY_BASE_MS), GITHUB_RATE_LIMIT_MAX_WAIT_MS);
     }
     const serverError = answer.status >= 500 || answer.status === 0;
     return serverError && serverErrorsRetryable ? GITHUB_RETRY_BASE_MS * 2 ** (attempt - 1) : undefined;
@@ -324,6 +352,12 @@ export class LiveGithub implements GithubPort {
     }
     const text = await response.text();
     const parsed: unknown = text.length > 0 ? safeJson(text) : undefined;
+    if (response.headers.get("x-ratelimit-remaining") === "0") {
+      const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN);
+      if (!Number.isNaN(reset)) {
+        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, reset * 1_000);
+      }
+    }
     const etag = response.headers.get("etag");
     if (method === "GET" && response.status === 200 && etag !== null) {
       this.etags.set(path, { etag, body: parsed });
@@ -332,8 +366,8 @@ export class LiveGithub implements GithubPort {
   }
 }
 
-/** A secondary or primary rate limit: retry-after, or the reset time, capped. Undefined when not a rate limit. */
-function rateLimitWait(answer: Answer & { headers?: Headers }): number | undefined {
+/** When a secondary or primary rate limit lifts (retry-after, else the reset time). Undefined when not a rate limit. */
+function rateLimitUntil(answer: Answer & { headers?: Headers }, now: number): number | undefined {
   const message = String(((answer.body ?? {}) as Json)["message"] ?? "").toLowerCase();
   const headers = answer.headers;
   const retryAfter = Number(headers?.get("retry-after") ?? Number.NaN);
@@ -343,11 +377,10 @@ function rateLimitWait(answer: Answer & { headers?: Headers }): number | undefin
     return undefined;
   }
   if (!Number.isNaN(retryAfter)) {
-    return Math.min(retryAfter * 1_000, GITHUB_RATE_LIMIT_MAX_WAIT_MS);
+    return now + retryAfter * 1_000;
   }
   const reset = Number(headers?.get("x-ratelimit-reset") ?? Number.NaN);
-  const untilReset = Number.isNaN(reset) ? GITHUB_RATE_LIMIT_MAX_WAIT_MS : reset * 1_000 - Date.now();
-  return Math.min(Math.max(untilReset, GITHUB_RETRY_BASE_MS), GITHUB_RATE_LIMIT_MAX_WAIT_MS);
+  return Number.isNaN(reset) ? now + GITHUB_RATE_LIMIT_MAX_WAIT_MS : Math.max(reset * 1_000, now + GITHUB_RETRY_BASE_MS);
 }
 
 function failure(method: string, path: string, status: number): Error {

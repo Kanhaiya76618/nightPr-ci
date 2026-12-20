@@ -39,6 +39,8 @@ export class FakeGithub {
   readonly issues: { number: number; title: string; body: string }[] = [];
   readonly reviews = new Map<number, { commit_id: string; body: string; event: string }[]>();
   readonly ancestors = new Set<string>();
+  /** Check runs per branch; a branch not in `refs` answers 422 like GitHub does. */
+  readonly checkRuns = new Map<string, { name: string; conclusion: string | null; head_sha: string }[]>();
   failures: FakeFailure[] = [];
   defaultBranch = "main";
   admin = false;
@@ -95,6 +97,12 @@ export class FakeGithub {
     if (rest === "" && method === "GET") {
       const h: Record<string, string> = this.scopes === undefined ? {} : { "x-oauth-scopes": this.scopes };
       return Response.json({ full_name: this.repo, default_branch: this.defaultBranch, permissions: { admin: this.admin, push: true, pull: true } }, { headers: h });
+    }
+    if (rest.startsWith("/commits/") && rest.endsWith("/check-runs") && method === "GET") {
+      const ref = rest.slice("/commits/".length, -"/check-runs".length);
+      return this.refs.has(ref)
+        ? Response.json({ total_count: this.checkRuns.get(ref)?.length ?? 0, check_runs: this.checkRuns.get(ref) ?? [] })
+        : Response.json({ message: `No commit found for SHA: ${ref}` }, { status: 422 });
     }
     if (rest === "/actions/permissions" && method === "GET") {
       return this.tokenAdministration

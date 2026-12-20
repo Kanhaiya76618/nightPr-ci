@@ -59,45 +59,76 @@ const SonarIssuesSchema = z.object({
 const RED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure"]);
 const OWN_BRANCH_PREFIX = "nightcrawler/";
 
-/** Everything worth a case on one repo right now. */
-export async function pollRepo(input: PollInput): Promise<CaseCandidate[]> {
-  const [checks, pulls, sonar] = await Promise.all([redChecks(input), openPrs(input), sonarIssues(input)]);
-  return [...checks, ...pulls, ...sonar];
+/** The case sources of one repo, each polled on its own interval. */
+export type SourceId = "checks" | "prs" | "sonar";
+
+export interface SourceResult {
+  readonly candidates: CaseCandidate[];
+  /** Set when the thing the source reads isn't there (no night-integration branch): a quiet "nothing to do". */
+  readonly missing?: string;
 }
 
-async function redChecks(input: PollInput): Promise<CaseCandidate[]> {
+export function sourcesOf(repo: Repo): SourceId[] {
+  return repo.sonar === undefined ? ["checks", "prs"] : ["checks", "prs", "sonar"];
+}
+
+export async function pollSource(input: PollInput, source: SourceId): Promise<SourceResult> {
+  switch (source) {
+    case "checks":
+      return redChecks(input);
+    case "prs":
+      return openPrs(input);
+    case "sonar":
+      return { candidates: await sonarIssues(input) };
+  }
+}
+
+/** Everything worth a case on one repo right now. */
+export async function pollRepo(input: PollInput): Promise<CaseCandidate[]> {
+  const results = await Promise.all(sourcesOf(input.repo).map((s) => pollSource(input, s)));
+  return results.flatMap((r) => r.candidates);
+}
+
+async function redChecks(input: PollInput): Promise<SourceResult> {
   const raw = await input.github.getJson(`/repos/${input.repo.github}/commits/${INTEGRATION_BRANCH}/check-runs`);
+  if (raw === undefined) {
+    return { candidates: [], missing: `no ${INTEGRATION_BRANCH} branch on ${input.repo.github}` };
+  }
   const parsed = CheckRunsSchema.safeParse(raw);
   if (!parsed.success) {
-    return [];
+    return { candidates: [] };
   }
   const red = parsed.data.check_runs.filter((run) => RED.has(run.conclusion ?? ""));
   const sha = red[0]?.head_sha;
   if (sha === undefined) {
-    return [];
+    return { candidates: [] };
   }
   const names = [...new Set(red.map((run) => run.name))].sort((a, b) => a.localeCompare(b));
-  return [{
+  return { candidates: [{
     ...base(input), kind: "unknown", priority: "high",
     title: `CI red on ${INTEGRATION_BRANCH}: ${names.join(", ")}`,
     signature: { summary: `ci:${INTEGRATION_BRANCH}:${sha}:${names.join(",")}` },
     target: { ref: INTEGRATION_BRANCH, sha },
-  }];
+  }] };
 }
 
-async function openPrs(input: PollInput): Promise<CaseCandidate[]> {
+async function openPrs(input: PollInput): Promise<SourceResult> {
   const raw = await input.github.getJson(`/repos/${input.repo.github}/pulls?state=open&per_page=${POLL_OPEN_PRS}`);
+  if (raw === undefined) {
+    return { candidates: [], missing: `pull requests of ${input.repo.github} are not readable` };
+  }
   const parsed = PullsSchema.safeParse(raw);
   if (!parsed.success) {
-    return [];
+    return { candidates: [] };
   }
   // Our own case PRs are reviewed by the Verify stage, not as outside PRs.
-  return parsed.data.filter((pr) => !pr.head.ref.startsWith(OWN_BRANCH_PREFIX)).map((pr) => ({
+  const candidates: CaseCandidate[] = parsed.data.filter((pr) => !pr.head.ref.startsWith(OWN_BRANCH_PREFIX)).map((pr) => ({
     ...base(input), kind: "pr_review", priority: "high",
     title: `Review PR #${pr.number}: ${pr.title}`,
     signature: { prNumber: pr.number, headSha: pr.head.sha },
     target: { ref: pr.head.ref, sha: pr.head.sha, prNumber: pr.number },
   }));
+  return { candidates };
 }
 
 async function sonarIssues(input: PollInput): Promise<CaseCandidate[]> {
