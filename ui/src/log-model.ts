@@ -223,11 +223,18 @@ function shortWatch(l: LogLine): string {
   }
 }
 
+/** A Watchman line worth a Repo watch line: not narration, not a stage or step result, never raw JSON. */
+function isWatchCheck(l: LogLine): boolean {
+  const d = l.detail.trim();
+  const raw = d.startsWith("{") || d.startsWith("[");
+  return d !== "" && !raw && l.event !== "narrate" && !l.event.startsWith("stage.") && !l.event.startsWith("step.");
+}
+
 /** What the Watchman checked and decided, newest first, one short line each; repeats collapse into one with a count. */
 export function repoWatch(lines: readonly LogLine[]): readonly WatchLine[] {
   const byText = new Map<string, WatchLine>();
   for (const l of [...lines].reverse()) {
-    if (l.agent !== "Watchman" || l.event === "narrate" || l.detail === "") {
+    if (l.agent !== "Watchman" || !isWatchCheck(l)) {
       continue;
     }
     const text = shortWatch(l);

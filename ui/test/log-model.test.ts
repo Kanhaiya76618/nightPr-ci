@@ -117,6 +117,16 @@ describe("case card words", () => {
     expect(repoWatch(lines).map((w) => w.text)).toEqual(["no project", "case opened: CI red on night-integration: T"]);
   });
 
+  it("never shows raw JSON lines in Repo watch", () => {
+    const lines = [
+      line("step.finished", { agent: "Watchman", stage: "trigger", step: "fingerprint", detail: '{"caseId":"3523ccf763b4"}' }),
+      line("stage.finished", { agent: "Watchman", stage: "trigger", detail: "done" }),
+      line("control.rejected", { agent: "Watchman", caseId: null, detail: '{"type":"run-now"}' }),
+      line("case.enqueued", { agent: "Watchman", detail: "CI red on night-integration: T" }),
+    ];
+    expect(repoWatch(lines).map((w) => w.text)).toEqual(["case opened: CI red on night-integration: T"]);
+  });
+
   it("shortens Repo watch lines and collapses repeats into one line with a count", () => {
     const missing = (): LogLine => line("source.missing", {
       agent: "Watchman", caseId: null,
