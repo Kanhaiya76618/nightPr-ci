@@ -67,6 +67,23 @@ calls Docker, Tirion, git or the network.
 The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and public workspaces from
 `NC_PUBLIC_WORKSPACES`. Build the UI with `npm run build:ui`; the API serves `ui/dist`.
 
+### M4 (bug hunt and Witness)
+
+| Piece | Status | Where |
+|---|---|---|
+| Hunter leads: SonarQube bugs, vulnerabilities and hotspots, `bug_pattern` lessons (pattern siblings) and Historian hotspots; tests skipped, deduped by finding id, capped | works, tested | `src/hunt/leads.ts` |
+| Proof-first: Tirion writes one new test per lead; the guard refuses any change to a non-test file, any edit to an existing test, or no new test; `confirmed` only when that test fails for the predicted reason, else `suspected`; the worktree is reset after each proof | works, tested with fakes | `src/hunt/prove.ts`, `src/guard/rules.ts` |
+| Finding fingerprints `sha256(rule + file + normalized snippet)`, stable across line shifts, whitespace and literals; a confirmed finding becomes a `repo_bug` candidate whose case id is that fingerprint | works, tested | `src/hunt/finding.ts`, `src/hunt/repo-hunt.ts` |
+| `pr_review` cases: the Hunter runs in Change (each proof a journaled activity); Deliver posts one review whose event is the literal `"COMMENT"` (type and Zod at run time), line comments for confirmed findings, suspected ones collapsed, a hidden marker per finding so a new push repeats none | works, tested | `src/stages/hunt-stage.ts`, `src/courier/actions.ts`, `src/hunt/review.ts` |
+| Witness: an `--internal` Docker network with the app, a Playwright 1.65.1 server in `mcr.microsoft.com/playwright:v1.65.1-noble` and the journey runner; nothing published, all capabilities dropped; `page.screencast` (video + JPEG frames, ≤ 5 fps) before `context.tracing`, a screenshot and `trace.zip`; journeys on the base commit and the fix; each run a journaled activity (gate 3 in Verify) | works, tested with a fake Docker and a fake browser; **not yet run against real containers** | `src/witness/`, `witness/journeys/` |
+| Host-wide `browserSlots` semaphore (SQLite, shared by every worker), fair per workspace by weight, leases expire if a holder dies | works, tested | `src/witness/slots.ts` |
+| Frames as static files (`/api/ws/<ws>/cases/<id>/frames/...`, cached, workspace auth); SSE `frame` events carry only the URL | works, tested | `src/api/server.ts` |
+| Theatre replay player: play, pause, 1×/2×/4×, scrubber; narration and frames synced by timestamp | works, logic tested | `ui/src/theatre/` |
+| The nightly repo hunt as a case source (green default branch, budget left) | **not yet**: `runRepoHunt` returns the `repo_bug` candidates, but the scheduler doesn't call it | |
+
+A repo's `witness:` block names the app image, command, built-app folder, port and the offline build command;
+journeys are `witness/journeys/<repo>/<name>.ts` (a default export taking the page and `{ baseUrl }`).
+
 ## Requirements
 
 Node 22.18 or newer. No API keys and no Docker for M1.
