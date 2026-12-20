@@ -10,8 +10,8 @@ export interface TourStop {
 }
 
 export const TOUR_STOPS: readonly TourStop[] = [
-  { id: "queue", target: "[data-tour='queue']", text: "This is tonight's queue: every case the crew opened, with its status." },
-  { id: "pipeline", target: "[data-tour='pipeline']", text: "A case runs seven stages, from Trigger to Deliver. My seven segments light up the same way." },
+  { id: "queue", target: "[data-tour='queue']", text: "These are the crew's cases, newest first. Filter them by CI failures, PRs or bug hunts." },
+  { id: "pipeline", target: "[data-tour='pipeline']", text: "A case runs seven stages, from Trigger to Deliver. I stand on the one it is at, and hop on when it passes." },
   { id: "theatre", target: "[data-tour='theatre']", text: "The Night Theatre shows each step the crew took, why, and the source it acted on." },
   { id: "report", target: "[data-tour='report']", text: "Each morning the crew writes a report of what it fixed, proved and parked." },
   { id: "needs-you", target: "[data-tour='needs-you']", text: "Anything that needs a person waits under Needs you. The crew never blocks on it." },

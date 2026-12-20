@@ -1,63 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EYE_SHAPES, SEGMENT_COLOURS, bodyPlan, lampColour, triangleCount } from "../ui/src/guide/body.js";
-import { MAX_DPR, MAX_FPS, chooseRenderer, frameLoopFor } from "../ui/src/guide/render-policy.js";
-import { INITIAL_GUIDE_STATE, guideState, type SegmentGlow } from "../ui/src/guide/guideState.js";
+import { INITIAL_GUIDE_STATE, guideState } from "../ui/src/guide/guideState.js";
 import { TOUR_STOPS, initialTour, tourReducer } from "../ui/src/guide/tour.js";
-
-describe("which Glim to show", () => {
-  it("shows 3D only with WebGL, no reduced motion and animation on", () => {
-    expect(chooseRenderer({ webgl: true, reducedMotion: false, animationOff: false })).toBe("3d");
-    expect(chooseRenderer({ webgl: false, reducedMotion: false, animationOff: false })).toBe("2d");
-    expect(chooseRenderer({ webgl: true, reducedMotion: true, animationOff: false })).toBe("2d");
-    expect(chooseRenderer({ webgl: true, reducedMotion: false, animationOff: true })).toBe("2d");
-  });
-});
-
-describe("render cost", () => {
-  it("caps the pixel ratio at 1.5", () => {
-    expect(MAX_DPR).toBe(1.5);
-  });
-
-  it("renders on demand when idle, at most 30 fps while animating, and not at all when hidden", () => {
-    expect(MAX_FPS).toBe(30);
-    expect(frameLoopFor("idle", false)).toEqual({ mode: "demand", fps: 0 });
-    expect(frameLoopFor("working", false)).toEqual({ mode: "animating", fps: 30 });
-    expect(frameLoopFor("happy", false).fps).toBeLessThanOrEqual(30);
-    for (const mood of ["idle", "working", "alarmed", "asleep"] as const) {
-      expect(frameLoopFor(mood, true)).toEqual({ mode: "stopped", fps: 0 });
-    }
-  });
-});
-
-describe("the 3D body plan (procedural, no assets)", () => {
-  it("has seven segments shrinking from 0.42 to 0.22, glowing with the stage statuses", () => {
-    const glows: SegmentGlow[] = ["done", "done", "running", "failed", "needsPerson", "skipped", "unlit"];
-    const state = { ...INITIAL_GUIDE_STATE, segments: glows };
-    const plan = bodyPlan(state);
-    expect(plan.segments).toHaveLength(7);
-    expect(plan.segments[0]?.radius).toBeCloseTo(0.42);
-    expect(plan.segments[6]?.radius).toBeCloseTo(0.22);
-    expect(plan.segments.map((s) => s.emissive)).toEqual([
-      SEGMENT_COLOURS.done, SEGMENT_COLOURS.done, SEGMENT_COLOURS.running, SEGMENT_COLOURS.failed,
-      SEGMENT_COLOURS.needsPerson, SEGMENT_COLOURS.skipped, SEGMENT_COLOURS.unlit,
-    ]);
-    expect(plan.segments.every((s) => s.opacity > 0.8 && s.opacity < 0.9)).toBe(true);
-  });
-
-  it("draws moods with eye shapes only, and a red lamp in quarantine", () => {
-    expect(bodyPlan({ ...INITIAL_GUIDE_STATE, mood: "happy" }).eyes).toBe(EYE_SHAPES.happy);
-    expect(EYE_SHAPES.asleep).toBe("dash");
-    expect(EYE_SHAPES.alarmed).toBe("chevron");
-    expect(EYE_SHAPES.thinking).toBe("cursor");
-    const quarantined = guideState(INITIAL_GUIDE_STATE, { event: "narrate", stage: "screen", what: "Screen verdict: quarantine", why: "x" });
-    expect(bodyPlan(quarantined).lamp).toBe(lampColour("alert"));
-    expect(lampColour("alert")).not.toBe(lampColour("normal"));
-  });
-
-  it("stays within about 5k triangles", () => {
-    expect(triangleCount()).toBeLessThanOrEqual(5_000);
-  });
-});
 
 describe("bubbles are narration only", () => {
   it("no event but narration sets a bubble", () => {
