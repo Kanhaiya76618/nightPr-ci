@@ -18,6 +18,7 @@ state/*
 !state/samples/
 work/
 cache/
+runs/
 .nightcrawler/
 .spike/
 
