@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { href, type Route, type Tab } from "./route.js";
-import { Brand } from "./ui/Logo.js";
+import { Brand, type LogoCrew } from "./brand/LogoMark.js";
 import { StopButton } from "./ui/StopButton.js";
 
 export type Theme = "light" | "dark";
@@ -38,12 +38,26 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** True while the tab is hidden: animations pause. */
+export function usePageHidden(): boolean {
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  useEffect(() => {
+    const on = (): void => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return hidden;
+}
+
 export interface TopBarProps {
   readonly ws: string;
   readonly workspaces: readonly string[];
   readonly watching: string;
   readonly crewStatus: string;
   readonly busy: boolean;
+  /** The mark's state, from the same crew status (and the stop request). */
+  readonly logoCrew: LogoCrew;
+  readonly needsYou: boolean;
   readonly theme: Theme;
   readonly onTheme: () => void;
   readonly glimHidden: boolean;
@@ -52,9 +66,10 @@ export interface TopBarProps {
 }
 
 export function TopBar(p: TopBarProps) {
+  const still = useReducedMotion() || usePageHidden();
   return (
     <header className="topbar">
-      <Brand href={href.home(p.ws)} />
+      <Brand href={href.home(p.ws)} crew={p.logoCrew} needsYou={p.needsYou} still={still} />
       <label className="ws-switch">
         <span className="sr-only">Workspace</span>
         <select value={p.ws} onChange={(e) => (location.hash = href.home(e.target.value))}>

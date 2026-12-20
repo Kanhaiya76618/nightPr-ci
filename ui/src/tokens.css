@@ -26,7 +26,10 @@
   --glim-edge: #4a4a4a;
   --glim-visor: #0b0b0b;
   --logo-moon: #e8e8e8;
-  --logo-line: #1c1c1c;
+  --logo-tile: #242424;
+  --logo-edge: #3a3a3a;
+  --logo-head: #4a4a4a;
+  --logo-head-edge: #6a6a6a;
   --d-wall: #1f1f1f;
   --d-floor: #181818;
   --d-frame: #3a3a3a;
@@ -64,7 +67,6 @@
   --skip: #6b6b6b;
   --line: #cfcfcd;
   --logo-moon: #2a2a2a;
-  --logo-line: #ffffff;
   --d-wall: #e9e7e2;
   --d-floor: #d8d5cf;
   --d-frame: #9a968e;

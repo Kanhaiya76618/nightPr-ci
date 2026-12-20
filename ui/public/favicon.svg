@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="NightCrawler">
   <title>NightCrawler</title>
-  <rect width="32" height="32" rx="6" fill="#1c1c1c"/>
-  <path d="M14.56 3.08A13 13 0 1 0 28.3 20.24A11 11 0 0 1 14.56 3.08Z" fill="#e8e8e8"/>
-  <path d="M8.78 7.55A13 13 0 0 0 23.26 24.8" fill="none" stroke="#1c1c1c" stroke-width="1.8" stroke-linecap="round"/>
-  <circle cx="8.2" cy="9.74" r="1.9" fill="#1c1c1c"/>
-  <circle cx="10.9" cy="20.18" r="2.1" fill="#f5c84c"/>
-  <circle cx="19.87" cy="24.95" r="1.9" fill="#1c1c1c"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7" fill="#242424" stroke="#3a3a3a" stroke-width="1"/>
+  <g transform="translate(16 16) scale(1.25) translate(-16 -15) rotate(-6 16 15)">
+    <rect x="8" y="8.5" width="16" height="13" rx="2.5" fill="#4a4a4a" stroke="#6a6a6a" stroke-width="0.8"/>
+    <rect x="9.5" y="11" width="13" height="5.5" rx="1.5" fill="#0b0b0b"/>
+    <rect x="11.5" y="12.5" width="2.5" height="2.5" fill="#f5c84c"/>
+    <rect x="18" y="12.5" width="2.5" height="2.5" fill="#f5c84c"/>
+  </g>
 </svg>

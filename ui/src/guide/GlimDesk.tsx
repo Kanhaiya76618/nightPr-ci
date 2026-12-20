@@ -1,9 +1,10 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { GLIM_EMPTY_PX, GlimFigure, GlimParts } from "./Glim.js";
+import { usePageHidden } from "../layout.js";
 import { GlimContext } from "./glim-context.js";
 import { deskMood, deskMotion, type DeskMood, type DeskMotion } from "./glim-pose.js";
 
-/** The logo's crescent (ui/src/ui/Logo.tsx), reused for the desk lamp and the moon in the window. */
+/** A crescent, used only here: the desk lamp and the moon in the window. */
 const CRESCENT = "M14.56 3.08A13 13 0 1 0 28.3 20.24A11 11 0 0 1 14.56 3.08Z";
 
 function Window({ sky }: { readonly sky: DeskMood["window"] }) {
@@ -129,16 +130,6 @@ export function GlimDeskView(p: GlimDeskViewProps) {
       </div>
     </div>
   );
-}
-
-function usePageHidden(): boolean {
-  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
-  useEffect(() => {
-    const on = (): void => setHidden(document.hidden);
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
-  return hidden;
 }
 
 /** The desk, live: real crew state from the page's context, the time each second, and calm motion after 60 s. */

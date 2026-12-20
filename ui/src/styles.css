@@ -23,13 +23,28 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 
 /* Top bar. */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border); }
-.brand { display: flex; align-items: center; gap: 0.45rem; font-size: 1.15rem; text-decoration: none; }
-.logo { display: block; flex: none; }
-.logo-moon { fill: var(--logo-moon); }
-.logo-line { fill: none; stroke: var(--logo-line); stroke-width: 1.8; stroke-linecap: round; }
-.logo-dot { fill: var(--logo-line); }
-.logo-dot-lit { fill: var(--accent); }
-.wordmark { letter-spacing: -0.02em; }
+/* The mark: Glim's head on a tile. Alive but quiet: transform and opacity only, never when still. */
+.brand { display: flex; align-items: center; gap: 8px; font-size: 1.15rem; text-decoration: none; }
+.logo-mark { display: block; flex: none; }
+.logo-tile { fill: var(--logo-tile); stroke: var(--logo-edge); stroke-width: 1; }
+.logo-head { fill: var(--logo-head); stroke: var(--logo-head-edge); stroke-width: 0.8; }
+.logo-visor { fill: var(--glim-visor); }
+.logo-eye, .logo-bulb, .logo-halo { fill: var(--accent); }
+.logo-halo { opacity: 0.25; }
+.logo-antenna { fill: var(--logo-head-edge); }
+.logo-pipe { fill: var(--logo-edge); }
+.logo-dot-done { fill: var(--done); }
+.logo-dot-working { fill: var(--working); }
+.logo-eyes { transform-box: fill-box; transform-origin: center; animation: logo-blink 8s infinite; }
+.logo-working .logo-bulb, .logo-working .logo-halo { animation: logo-pulse 3s ease-in-out infinite; }
+.logo-stopped .logo-bulb { fill: var(--skip); }
+.logo-stopped .logo-halo { opacity: 0; }
+.logo-needs .logo-dot-working { transform-box: fill-box; transform-origin: center; animation: logo-pulse 2.4s ease-in-out infinite; }
+.logo-still, .logo-still * { animation: none !important; }
+@keyframes logo-blink { 0%, 96%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
+@keyframes logo-pulse { 50% { opacity: 0.45; } }
+/* The visor's centre sits 13.75 of 32 units down the mark: lift the wordmark onto that line. */
+.wordmark { letter-spacing: -0.02em; transform: translateY(-2px); }
 .wm-night { font-weight: 400; }
 .wm-crawler { font-weight: 800; }
 .ws-switch select, .toolbar select { font: inherit; padding: 0.25rem 0.45rem; border-radius: 4px; border: 1px solid var(--border); background: var(--raised); color: var(--text); }
@@ -398,5 +413,5 @@ table { border-collapse: collapse; width: 100%; }
   .case-body { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glim, .glim *, .glim-svg *, .wb *, .pulse, .chip-running, .st-running, .skeleton-row { animation: none !important; transition: none !important; }
+  .logo-mark *, .glim, .glim *, .glim-svg *, .wb *, .pulse, .chip-running, .st-running, .skeleton-row { animation: none !important; transition: none !important; }
 }

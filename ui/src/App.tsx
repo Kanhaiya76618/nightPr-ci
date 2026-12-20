@@ -15,6 +15,7 @@ import { clearToken, getToken, setToken } from "./token.js";
 import { EmptyState, NO_CASES, Skeleton } from "./ui/EmptyState.js";
 import { GlimLedge } from "./guide/GlimDesk.js";
 import { crewStateOf } from "./guide/glim-pose.js";
+import { logoState } from "./brand/LogoMark.js";
 import { href } from "./route.js";
 import { GlimContext, type DeskSource } from "./guide/glim-context.js";
 import { SignIn } from "./ui/SignIn.js";
@@ -152,6 +153,7 @@ function Console({ route, workspaces, onSignOut }: { readonly route: Route; read
       <TopBar
         ws={ws} workspaces={workspaces} watching={repos.length > 0 ? repos.join(", ") : `all repos of ${ws}`}
         crewStatus={crewStatus(executors)} busy={executors.some((e) => e.busy)}
+        logoCrew={logoState({ busy: executors.some((e) => e.busy), stopping: desk.state.stopping, needsYou: desk.state.needsYou })} needsYou={desk.state.needsYou}
         theme={theme} onTheme={toggleTheme} glimHidden={glimHidden} onGlim={toggleGlim} onSignOut={onSignOut}
       />
       <div className="layout">
