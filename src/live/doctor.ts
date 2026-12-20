@@ -42,8 +42,13 @@ const FORBIDDEN_SCOPES = ["workflow", "admin:", "delete_repo"];
 const ok = (check: string, detail: string): DoctorRow => ({ check, status: "ok", detail });
 const fail = (check: string, detail: string): DoctorRow => ({ check, status: "fail", detail });
 
+/** The local tools a live case needs (Docker, tirion, git, gitleaks), one row each. */
+export function toolRows(run: DoctorDeps["run"]): Promise<DoctorRow[]> {
+  return Promise.all(TOOLS.map(async (t) => ((await run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
+}
+
 export async function runDoctor(deps: DoctorDeps): Promise<DoctorRow[]> {
-  const tools = await Promise.all(TOOLS.map(async (t) => ((await deps.run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
+  const tools = await toolRows(deps.run);
   const problems = checkSecrets(deps.config, deps.env);
   const secrets = problems.length === 0 ? ok("secrets", "every variable nightcrawler.yml names is set") : fail("secrets", problems.join("; "));
   const repos = await Promise.all(deps.config.workspaces.flatMap((ws) => ws.repos.map((repo) => repoRows(deps, ws, repo))));

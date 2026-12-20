@@ -76,6 +76,8 @@ export const WorkspaceSchema = z.strictObject({
   secrets: z.record(z.string(), EnvNameSchema).default({}),
   budgets: BudgetsSchema.optional(),
   schedule: ScheduleSchema.optional(),
+  /** Live mode: the Detective's model as an Omega `vendor:model` string; its key is `secrets.modelKey`. */
+  models: z.strictObject({ detective: z.string().min(1) }).optional(),
   deliver: DeliverSchema.optional(),
   repos: z.array(RepoSchema).default([]),
 });

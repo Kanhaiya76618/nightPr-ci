@@ -54,6 +54,11 @@ export class LiveGithub implements GithubPort {
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
+  /** `owner/repo` */
+  get repoName(): string {
+    return this.options.repo;
+  }
+
   private get repoPath(): string {
     return `/repos/${this.options.repo}`;
   }
