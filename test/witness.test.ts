@@ -11,6 +11,8 @@ import { witnessPlan, PLAYWRIGHT_IMAGE } from "../src/witness/docker.js";
 import { frameThrottle, recordJourney, type JourneyBrowser } from "../src/witness/runner.js";
 import { BrowserSlots } from "../src/witness/slots.js";
 import { listJourneys, runWitnessJourney, witnessStep, type DockerRun, type JourneyResult } from "../src/witness/witness.js";
+import { readWitnessRun } from "../src/witness/journal.js";
+import { MASK, WitnessJournalWriter } from "../src/witness/journal-writer.js";
 import { readLog } from "./helpers.js";
 
 const WS = "team-a";
@@ -42,31 +44,54 @@ describe("Witness containers", () => {
     expect(p.runner).toContain(PLAYWRIGHT_IMAGE);
     expect(p.runner.join(" ")).toContain("ws://browser:3000/");
     expect(p.runner.join(" ")).toContain("http://app:8080");
+    expect(p.runner.join(" ")).toContain(`--workspace ${WS} --case ${CASE}`);
     expect(p.cleanup).toEqual([["rm", "-f", p.appName, p.browserName], ["network", "rm", p.network]]);
   });
 });
 
-/** A fake Playwright browser that records the order of calls. */
-function fakeBrowser(over: { failStatus?: number; consoleError?: boolean; frames?: number } = {}) {
+/** A fake Playwright browser (with a CDP session) that records the order of calls. */
+function fakeBrowser(over: { failStatus?: number; consoleError?: boolean; frames?: number; heading?: string } = {}) {
   const calls: string[] = [];
   const handlers: Record<string, ((arg: unknown) => void)[]> = {};
+  let currentUrl = "about:blank";
+  let onScreencast: ((p: { data: string; sessionId: number; metadata?: { timestamp?: number } }) => void) | undefined;
+  const cdp = {
+    on: (_event: string, fn: typeof onScreencast) => {
+      onScreencast = fn;
+    },
+    send: async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "Page.startScreencast") {
+        calls.push(`cdp ${method} ${String(params["format"])} q${String(params["quality"])} ${String(params["maxWidth"])}x${String(params["maxHeight"])} n${String(params["everyNthFrame"])}`);
+        for (let i = 0; i < (over.frames ?? 10); i++) {
+          onScreencast?.({ data: Buffer.from([0xff, 0xd8, i]).toString("base64"), sessionId: i, metadata: { timestamp: 1 + i * 0.05 } });
+        }
+      } else if (method !== "Page.screencastFrameAck") {
+        calls.push(`cdp ${method}`);
+      }
+      return {};
+    },
+    detach: async () => undefined,
+  };
+  const locator = (name: string) => ({
+    fill: async (v: string) => {
+      calls.push(`fill ${name}=${v}`);
+    },
+    click: async () => {
+      calls.push(`click ${name}`);
+    },
+    textContent: async () => over.heading ?? "Pet Max",
+    boundingBox: async () => ({ x: 100, y: 200, width: 40, height: 20 }),
+  });
   const page = {
     on: (event: string, fn: (arg: unknown) => void) => {
       (handlers[event] ??= []).push(fn);
     },
-    screencast: {
-      start: async (o: { path: string; onFrame: (f: { data: Buffer; timestamp: number }) => void; size: unknown; quality: number }) => {
-        calls.push(`screencast.start ${path.basename(o.path)} q${o.quality}`);
-        for (let i = 0; i < (over.frames ?? 10); i++) {
-          o.onFrame({ data: Buffer.from([0xff, 0xd8, i]), timestamp: 1_000 + i * 50 });
-        }
-        return {};
-      },
-      stop: async () => {
-        calls.push("screencast.stop");
-      },
-    },
+    url: () => currentUrl,
+    title: async () => "PetClinic",
+    locator: (selector: string) => locator(selector),
+    getByRole: (_role: string, o: { name: string }) => locator(o.name),
     goto: async (url: string) => {
+      currentUrl = url;
       calls.push(`goto ${url}`);
       if (over.failStatus !== undefined) {
         handlers["response"]?.forEach((fn) => fn({ status: () => over.failStatus, url: () => url }));
@@ -82,6 +107,7 @@ function fakeBrowser(over: { failStatus?: number; consoleError?: boolean; frames
   };
   const context = {
     newPage: async () => page,
+    newCDPSession: async () => cdp,
     tracing: {
       start: async () => {
         calls.push("tracing.start");
@@ -101,7 +127,7 @@ function fakeBrowser(over: { failStatus?: number; consoleError?: boolean; frames
 describe("recording a journey (runs inside the Playwright container)", () => {
   const evidence = () => mkdtempSync(path.join(tmpdir(), "nc-ev-"));
 
-  it("starts page.screencast before context.tracing, and saves a screenshot, the video and trace.zip", async () => {
+  it("streams frames with CDP Page.startScreencast before context.tracing, and saves a screenshot and trace.zip", async () => {
     const { browser, calls } = fakeBrowser();
     const dir = evidence();
     const frames: string[] = [];
@@ -112,9 +138,9 @@ describe("recording a journey (runs inside the Playwright container)", () => {
       },
       onFrame: (file) => frames.push(file),
     });
-    expect(calls.indexOf("screencast.start add-pet.webm q60")).toBeLessThan(calls.indexOf("tracing.start"));
-    expect(calls).toEqual(["screencast.start add-pet.webm q60", "tracing.start", "goto http://app:8080/owners", "screenshot add-pet.png", "screencast.stop", "tracing.stop add-pet-trace.zip", "context.close"]);
-    expect(result).toMatchObject({ passed: true, label: "after", journey: "add-pet", screenshot: "after/add-pet.png", video: "after/add-pet.webm", trace: "after/add-pet-trace.zip" });
+    const start = "cdp Page.startScreencast jpeg q60 1280x800 n2";
+    expect(calls).toEqual([start, "tracing.start", "goto http://app:8080/owners", "screenshot add-pet.png", "cdp Page.stopScreencast", "tracing.stop add-pet-trace.zip", "context.close"]);
+    expect(result).toMatchObject({ passed: true, label: "after", journey: "add-pet", screenshot: "after/add-pet.png", trace: "after/add-pet-trace.zip" });
     // 10 frames 50 ms apart = 500 ms: at most 5 fps means 3 frames (t = 0, 200, 400).
     expect(frames).toHaveLength(3);
     expect(existsSync(path.join(dir, frames[0]!))).toBe(true);
@@ -132,6 +158,50 @@ describe("recording a journey (runs inside the Playwright container)", () => {
       throw new Error("expected owner George");
     })).toMatchObject({ passed: false, error: "expected owner George" });
     expect(thrown.calls).toContain("tracing.stop j-trace.zip");
+  });
+
+  it("journals each step with a role + name target, its place on the page, and a masked secret", async () => {
+    const { browser } = fakeBrowser();
+    const dir = evidence();
+    const journal = new WitnessJournalWriter(path.join(dir, "witness.jsonl"), dir, { workspaceId: WS, caseId: CASE, label: "after", journey: "find-owner" });
+    const result = await recordJourney({
+      browser, journeyName: "find-owner", label: "after", evidenceDir: dir, baseUrl: "http://app:8080", journal, onFrame: () => undefined,
+      journey: async (_page, { w }) => {
+        await w.goto("/owners/find");
+        await w.fill({ role: "textbox", name: "Password" }, "hunter2");
+        await w.fill({ role: "textbox", name: "Last name", selector: "input[name=lastName]" }, "Max");
+        await w.click({ role: "button", name: "Find Owner" });
+        await w.expectText({ role: "table", name: "Pets" }, "Max", "pet 'Max' is shown");
+      },
+    });
+    expect(result.passed).toBe(true);
+    const lines = readFileSync(path.join(dir, "witness.jsonl"), "utf8");
+    expect(lines).not.toContain("hunter2");
+    const run = readWitnessRun(path.join(dir, "witness.jsonl"), WS, CASE);
+    expect(run.actions.map((a) => [a.action, a.target?.name, a.value, a.result])).toEqual([
+      ["goto", undefined, undefined, "pass"],
+      ["type", "Password", MASK, "pass"],
+      ["type", "Last name", "Max", "pass"],
+      ["click", "Find Owner", undefined, "pass"],
+      ["assert", "Pets", undefined, "pass"],
+    ]);
+    expect(run.actions[3]).toMatchObject({ x: 120, y: 210, url: "http://app:8080/owners/find", title: "PetClinic" });
+    expect(run.actions[4]?.note).toBe("pet 'Max' is shown");
+    expect(run.frames.length).toBeGreaterThan(0);
+  });
+
+  it("journals a failed check as fail and fails the journey", async () => {
+    const { browser } = fakeBrowser({ heading: "No owners found" });
+    const dir = evidence();
+    const journal = new WitnessJournalWriter(path.join(dir, "witness.jsonl"), dir, { workspaceId: WS, caseId: CASE, label: "before", journey: "find-owner" });
+    const result = await recordJourney({
+      browser, journeyName: "find-owner", label: "before", evidenceDir: dir, baseUrl: "http://app:8080", journal, onFrame: () => undefined,
+      journey: async (_page, { w }) => {
+        await w.expectText({ role: "table", name: "Pets" }, "Max", "pet 'Max' is shown");
+      },
+    });
+    expect(result).toMatchObject({ passed: false, error: expect.stringContaining("pet 'Max' is shown") });
+    expect(readWitnessRun(path.join(dir, "witness.jsonl"), WS, CASE).actions.map((a) => a.result)).toEqual(["fail"]);
   });
 
   it("throttles frames to at most 5 per second", () => {

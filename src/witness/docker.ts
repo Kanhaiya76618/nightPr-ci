@@ -56,7 +56,8 @@ export function witnessPlan(input: WitnessPlanInput): WitnessPlan {
       "-v", `${input.runnerDir}:/nc:ro`, "-v", `${input.playwrightDir}:/node_modules/playwright-core:ro`,
       "-v", `${input.journeysDir}:/journeys:ro`, "-v", `${input.evidenceDir}:/evidence`, PLAYWRIGHT_IMAGE,
       "node", "/nc/witness/runner.js", "--browser", `ws://browser:${PLAYWRIGHT_SERVER_PORT}/`, "--base-url", `http://app:${input.appPort}`,
-      "--journey", `/journeys/${input.journey}.ts`, "--name", input.journey, "--label", input.label, "--evidence", "/evidence"],
+      "--journey", `/journeys/${input.journey}.ts`, "--name", input.journey, "--label", input.label, "--evidence", "/evidence",
+      "--workspace", input.workspaceId, "--case", input.caseId],
     cleanup: [["rm", "-f", appName, browserName], ["network", "rm", network]],
   };
 }

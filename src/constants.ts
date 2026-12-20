@@ -86,11 +86,16 @@ export const REVIEW_OUTPUT_MAX_CHARS = 1_500;
 export const BROWSER_SLOTS = 2;
 export const BROWSER_SLOT_LEASE_MS = 60_000;
 export const BROWSER_SLOT_POLL_MS = 1_000;
-/** Witness: frames kept per second, size and quality; the app's start-up wait; one journey's limit. */
+/** Witness: frames kept per second; the CDP screencast's quality, largest size and frame skip; the browser viewport. */
 export const WITNESS_MAX_FPS = 5;
-export const WITNESS_FRAME_WIDTH = 960;
-export const WITNESS_FRAME_HEIGHT = 540;
 export const WITNESS_FRAME_QUALITY = 60;
+export const WITNESS_SCREENCAST_MAX_WIDTH = 1280;
+export const WITNESS_SCREENCAST_MAX_HEIGHT = 800;
+export const WITNESS_SCREENCAST_EVERY_NTH_FRAME = 2;
+export const WITNESS_VIEWPORT = { width: 1280, height: 720 } as const;
+/** Witness: most frames kept per case (all journeys, before and after); the oldest are dropped first. */
+export const WITNESS_MAX_FRAMES_PER_CASE = 600;
+/** Witness: the app's start-up wait; one journey's limit. */
 export const WITNESS_APP_READY_MS = 120_000;
 export const WITNESS_JOURNEY_TIMEOUT_MS = 5 * 60_000;
 

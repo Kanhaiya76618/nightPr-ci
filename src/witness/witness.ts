@@ -23,7 +23,8 @@ export const JourneyResultSchema = z.object({
   passed: z.boolean(),
   error: z.string().optional(),
   screenshot: z.string(),
-  video: z.string(),
+  /** Older runs recorded a video; CDP screencast runs keep frames and the trace instead. */
+  video: z.string().optional(),
   trace: z.string(),
   frames: z.number().int().min(0),
 });

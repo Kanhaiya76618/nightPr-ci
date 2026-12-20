@@ -81,6 +81,10 @@ export class Paths {
   evidence(workspaceId: string, caseId: string): string {
     return path.join(this.root, "evidence", ws(workspaceId), CaseIdSchema.parse(caseId));
   }
+  /** The Witness journal of a case: every frame and browser action, one JSON line each (written by the runner). */
+  witnessJournal(workspaceId: string, caseId: string): string {
+    return path.join(this.evidence(workspaceId, caseId), "witness.jsonl");
+  }
   /** The host-wide browserSlots semaphore, shared by every worker process. */
   get browserSlots(): string {
     return path.join(this.state, "browser-slots.sqlite");
