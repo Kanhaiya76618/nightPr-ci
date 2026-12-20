@@ -82,6 +82,46 @@ describe("api server", () => {
     expect((await app.inject({ method: "POST", url: "/api/ws/team-a/cases", headers: { authorization: "Bearer tok-a" } })).statusCode).toBe(405);
   });
 
+  it("serves a case's saved Witness run and streams it live, for that workspace's case only", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    const file = paths.witnessJournal("team-a", "aaaaaaaaaaaa");
+    mkdirSync(path.dirname(file), { recursive: true });
+    const base = { workspaceId: "team-a", caseId: "aaaaaaaaaaaa", label: "after", journey: "find-owner" };
+    writeFileSync(file, [
+      { kind: "run", ...base, ts: 1, runId: "r1", viewport: { width: 1280, height: 720 } },
+      { kind: "frame", ...base, ts: 2, file: "frames/after/find-owner/2.jpg" },
+      { kind: "action", ...base, ts: 3, step: 1, url: "http://app:8080/owners/find", action: "goto", result: "pass" },
+    ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+    app = await startApi(paths, 0, auth);
+    const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+    const headers = { authorization: "Bearer tok-a" };
+    const saved = await fetch(`${url}/api/ws/team-a/cases/aaaaaaaaaaaa/witness`, { headers });
+    expect(saved.status).toBe(200);
+    const run = (await saved.json()) as { frames: { url: string }[]; actions: { url: string }[] };
+    expect(run.frames.map((f) => f.url)).toEqual(["/api/ws/team-a/cases/aaaaaaaaaaaa/frames/after/find-owner/2.jpg"]);
+    expect(run.actions.map((a) => a.url)).toEqual(["http://app:8080/owners/find"]);
+
+    for (const bad of ["/api/ws/team-b/cases/bbbbbbbbbbbb/witness/live", "/api/ws/team-a/cases/bbbbbbbbbbbb/witness/live", "/api/ws/team-a/cases/bbbbbbbbbbbb/witness", "/api/ws/team-a/cases/x/witness"]) {
+      expect((await fetch(`${url}${bad}`, { headers })).status).toBe(404);
+    }
+    expect((await fetch(`${url}/api/ws/team-a/cases/aaaaaaaaaaaa/witness/live`)).status).toBe(404);
+
+    const controller = new AbortController();
+    const live = await fetch(`${url}/api/ws/team-a/cases/aaaaaaaaaaaa/witness/live`, { headers, signal: controller.signal });
+    expect(live.headers.get("content-type")).toBe("text/event-stream");
+    const reader = live.body!.getReader();
+    let text = "";
+    while (!text.includes("event: action")) {
+      const { value } = await reader.read();
+      text += new TextDecoder().decode(value);
+    }
+    controller.abort();
+    expect(text).toContain("event: run");
+    expect(text).toContain('event: frame\ndata: {"ts":2,"url":"/api/ws/team-a/cases/aaaaaaaaaaaa/frames/after/find-owner/2.jpg","label":"after","journey":"find-owner"}');
+    expect(text).not.toContain("/9j/");
+  });
+
   it("is ready only when the state folder is writable", async () => {
     const paths = freshPaths();
     app = buildApi(paths, envAuth({}));
