@@ -20,7 +20,7 @@ export interface CaseCandidate {
   readonly kind: CaseKind;
   readonly title: string;
   readonly signature: SignatureFields;
-  readonly target: { readonly ref: string; readonly sha?: string; readonly prNumber?: number };
+  readonly target: { readonly ref: string; readonly sha?: string; readonly prNumber?: number; readonly ciRunId?: number; readonly ciRunUrl?: string };
   readonly priority: WorkQueueItemPriority;
 }
 
@@ -44,7 +44,10 @@ export interface PollInput {
 
 const ShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 const CheckRunsSchema = z.object({
-  check_runs: z.array(z.object({ name: z.string(), conclusion: z.string().nullable(), head_sha: ShaSchema })),
+  check_runs: z.array(z.object({
+    id: z.number().int().positive().optional(), html_url: z.string().url().optional(),
+    name: z.string(), conclusion: z.string().nullable(), head_sha: ShaSchema,
+  })),
 });
 const PullsSchema = z.array(z.object({
   number: z.number().int().positive(),
@@ -108,7 +111,11 @@ async function redChecks(input: PollInput): Promise<SourceResult> {
     ...base(input), kind: "unknown", priority: "high",
     title: `CI red on ${INTEGRATION_BRANCH}: ${names.join(", ")}`,
     signature: { summary: `ci:${INTEGRATION_BRANCH}:${sha}:${names.join(",")}` },
-    target: { ref: INTEGRATION_BRANCH, sha },
+    target: {
+      ref: INTEGRATION_BRANCH, sha,
+      ...(red[0]?.id === undefined ? {} : { ciRunId: red[0].id }),
+      ...(red[0]?.html_url?.startsWith("https://github.com/") === true ? { ciRunUrl: red[0].html_url } : {}),
+    },
   }] };
 }
 

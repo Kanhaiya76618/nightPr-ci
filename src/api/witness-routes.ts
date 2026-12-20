@@ -1,4 +1,6 @@
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import path from "node:path";
+import { FAILING_OUTPUT_FILE } from "../constants.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Paths } from "../paths.js";
 import { parseWitnessLines, readWitnessRun, witnessFrameUrl, type WitnessRecord } from "../witness/journal.js";
@@ -23,6 +25,18 @@ export function witnessRoutes(app: FastifyInstance, paths: Paths, caseOf: CaseOf
     if (c !== undefined) {
       streamWitness(req, reply, paths.witnessJournal(c.ws, c.caseId), c.ws, c.caseId);
     }
+  });
+}
+
+/** The case's failing test output (the excerpt the Reproducer kept), as plain text. */
+export function outputRoute(app: FastifyInstance, paths: Paths, caseOf: CaseOf): void {
+  app.get<CaseParams>("/api/ws/:ws/cases/:caseId/output", async (req, reply) => {
+    const c = caseOf(req, reply);
+    if (c === undefined) {
+      return reply;
+    }
+    const file = path.join(paths.caseDir(c.ws, c.caseId), FAILING_OUTPUT_FILE);
+    return existsSync(file) ? reply.type("text/plain; charset=utf-8").send(readFileSync(file, "utf8")) : reply.code(404).send({ error: "not found" });
   });
 }
 

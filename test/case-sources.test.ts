@@ -26,7 +26,7 @@ function github(routes: Record<string, unknown>) {
 
 const routes = {
   "/repos/o/r/commits/night-integration/check-runs": { check_runs: [
-    { name: "build", conclusion: "failure", head_sha: "a".repeat(40) },
+    { id: 901, html_url: "https://github.com/o/r/runs/901", name: "build", conclusion: "failure", head_sha: "a".repeat(40) },
     { name: "lint", conclusion: "success", head_sha: "a".repeat(40) },
   ] },
   "/repos/o/r/pulls?state=open&per_page=30": [
@@ -52,6 +52,7 @@ describe("GitHub and SonarQube polling", () => {
       ["sonar_issue", "Sonar java:S1192 in src/main/java/Owner.java: dup string", "low"],
     ]);
     expect(cands[1]?.target).toEqual({ ref: "feature/pets", sha: "b".repeat(40), prNumber: 12 });
+    expect(cands[0]?.target).toEqual({ ref: "night-integration", sha: "a".repeat(40), ciRunId: 901, ciRunUrl: "https://github.com/o/r/runs/901" });
   });
 
   it("finds nothing on a repo with no night-integration branch, no PRs and no Sonar project", async () => {

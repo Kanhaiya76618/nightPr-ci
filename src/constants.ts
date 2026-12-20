@@ -76,6 +76,8 @@ export const DOCTOR_COMMAND_TIMEOUT_MS = 10_000;
 export const GIT_FETCH_TIMEOUT_MS = 5 * 60_000;
 export const REGISTRY_TIMEOUT_MS = 15_000;
 export const FAILING_OUTPUT_MAX_CHARS = 8_000;
+/** The failing-output excerpt's file name in the case folder. */
+export const FAILING_OUTPUT_FILE = "failing-output.txt";
 
 /** Hunter: leads proved per repo hunt (`hunt.repo.maxCandidates`) and per PR; failing output shown in a review comment. */
 export const HUNT_REPO_MAX_LEADS = 5;

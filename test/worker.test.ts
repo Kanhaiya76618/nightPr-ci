@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +50,10 @@ describe("runWorker", () => {
     expect(stateOf(paths, caseId)).toBe("done");
     const lines = readLog(paths, WS);
     expect(lines.find((l) => l.event === "case.leased")).toMatchObject({ agent: "h-w1", detail: "attempt 1" });
+    const meta = JSON.parse(lines.find((l) => l.event === "case.meta")?.detail ?? "{}") as Record<string, unknown>;
+    expect(meta).toMatchObject({ kind: expect.any(String), attempt: 1, maxAttempts: 10, model: "nc-replay-detective" });
+    expect(meta["repo"]).toEqual(expect.any(String));
+    expect(readFileSync(path.join(paths.caseDir(WS, caseId), "failing-output.txt"), "utf8").length).toBeGreaterThan(0);
     const effects = lines.filter((l) => l.event === "github.effect").map((l) => `${l.stage}/${l.step}`);
     expect(effects).toEqual(["verify/push", "verify/open-draft-pr", "deliver/comment", "deliver/add-label", "deliver/merge-night-integration"]);
     expect(readEffects(paths.replayGithub(WS))).toHaveLength(5);

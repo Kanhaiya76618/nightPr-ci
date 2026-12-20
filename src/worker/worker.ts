@@ -20,6 +20,7 @@ import { replayPorts } from "../replay/ports.js";
 import type { CasePayload } from "../schemas/case.js";
 import type { CasePorts } from "../stages/context.js";
 import { dockerRunner } from "../witness/witness.js";
+import { CASE_META_EVENT, leaseMeta, metaDetail } from "../store/case-meta.js";
 
 export interface WorkerOptions {
   readonly paths: Paths;
@@ -80,6 +81,7 @@ async function work(
   const log = new NightLog(options.paths, payload.workspaceId);
   const lost = new AbortController();
   log.write({ caseId: payload.caseId, agent: options.workerId, event: "case.leased", detail: `attempt ${lease.item.attempts + 1}` });
+  log.write({ caseId: payload.caseId, agent: options.workerId, event: CASE_META_EVENT, detail: metaDetail(leaseMeta(payload, options.config, lease.item.attempts + 1)) });
   const heartbeat = setInterval(() => {
     try {
       queue.renew(lease.leaseId);

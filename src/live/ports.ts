@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
-import { FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
+import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import type { Lesson } from "../memory/lessons.js";
 import { runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
@@ -54,7 +54,7 @@ export interface LivePortsInput {
 }
 
 export function livePorts(input: LivePortsInput): CasePorts {
-  const excerptFile = path.join(input.caseDir, "failing-output.txt");
+  const excerptFile = path.join(input.caseDir, FAILING_OUTPUT_FILE);
   const tests = async (): Promise<TestRun> => {
     // Who runs the sandbox, written before Omega's lease: what a takeover checks before clearing a stale one.
     recordSandboxOwner(input.caseDir, input.worktree);

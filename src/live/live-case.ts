@@ -20,7 +20,8 @@ import { runTirion, type FixerRun, type FixerRunOptions } from "../tools/tirion.
 import { withSonarMcp } from "../verify/sonar-check.js";
 import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run-case.js";
 import { runCommand, toolRows } from "./doctor.js";
-import { ensureWorktree, fetchPullHead, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
+import { ensureWorktree, fetchPullHead, git, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
+import { CASE_META_EVENT, metaDetail } from "../store/case-meta.js";
 import { livePorts, type LivePortsInput, type SonarMcpRunner } from "./ports.js";
 import { huntWitnessPorts } from "./hunt-witness.js";
 import { dockerRunner, type DockerRun } from "../witness/witness.js";
@@ -194,6 +195,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
   });
   await syncMirror(mirror, remote, githubToken);
   const range = await caseRange(payload, { mirror, remote, caseDir, github, token: githubToken });
+  await logCommitMeta(deps.log, payload.caseId, mirror, range);
   await ensureWorktree(mirror, worktree, range.headSha);
   const screenInput = await liveScreenInput({ mirror, repo: repo.github, baseSha: range.baseSha, headSha: range.headSha, github, ...(range.pr === undefined ? {} : { pr: range.pr }) });
   const contributors = z.array(z.object({ login: z.string() })).safeParse(await github.getJson(`/repos/${repo.github}/contributors?per_page=100`));
@@ -226,6 +228,15 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
   });
   const enqueue = deps.enqueue === undefined ? {} : { enqueue: deps.enqueue };
   return { github, ports: { ...ports, ...extra, ...enqueue }, detective: adapters.detective(ready.model, ready.modelKey), policy: guardPolicy(repo) };
+}
+
+/** The commit the case is about, for the case page's meta line (its subject is shown as text, never followed). */
+async function logCommitMeta(log: NightLog, caseId: string, mirror: string, range: Range): Promise<void> {
+  const subject = await git(mirror, ["log", "-1", "--format=%s", range.headSha]).then((s) => s.trim().slice(0, 300), () => undefined);
+  log.write({
+    caseId, agent: "worker", event: CASE_META_EVENT,
+    detail: metaDetail({ sha: range.headSha, ...(subject === undefined || subject === "" ? {} : { subject }), ...(range.pr === undefined ? {} : { pullRequest: range.pr.number }) }),
+  });
 }
 
 /** The repo's SonarQube settings for the live ports, when it has a project and a token. */

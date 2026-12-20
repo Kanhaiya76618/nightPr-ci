@@ -46,6 +46,9 @@ export const CasePayloadSchema = z.strictObject({
       ref: z.string().min(1),
       sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
       prNumber: z.number().int().positive().optional(),
+      /** The red CI run the case came from (shown with a link; not part of the fingerprint). */
+      ciRunId: z.number().int().positive().optional(),
+      ciRunUrl: z.string().url().optional(),
     })
     .optional(),
 });

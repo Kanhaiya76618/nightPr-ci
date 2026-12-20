@@ -7,7 +7,7 @@ import { CaseIdSchema } from "../schemas/case.js";
 import { packageRoot, type Paths } from "../paths.js";
 import { IdSchema } from "../schemas/config.js";
 import { eventsAfter, getCase, listCases, MAX_PAGE, openReadModel } from "../store/read-model.js";
-import { witnessRoutes, type CaseOf } from "./witness-routes.js";
+import { outputRoute, witnessRoutes, type CaseOf } from "./witness-routes.js";
 
 /** SSE: how often the stream looks for new rows, and the heartbeat. */
 const SSE_POLL_MS = 500;
@@ -113,6 +113,7 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
   });
   stopRoute(app, paths, auth);
   witnessRoutes(app, paths, caseOf(auth, model));
+  outputRoute(app, paths, caseOf(auth, model));
   serveUi(app);
   app.setNotFoundHandler((req, reply) => reply.code(req.method === "GET" ? 404 : 405).send({ error: req.method === "GET" ? "not found" : "read-only API" }));
   return app;

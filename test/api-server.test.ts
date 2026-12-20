@@ -125,6 +125,38 @@ describe("api server", () => {
     expect(text).not.toContain("/9j/");
   });
 
+  it("serves each case's repository, branch, commit, CI run, attempt and model, merged from case.meta lines", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    const db = openReadModel(paths);
+    const sha = "a4a22c5".padEnd(40, "0");
+    applyLine(db, line("team-a", "aaaaaaaaaaaa", { event: "case.meta", detail: JSON.stringify({ repo: "petclinic-night", github: "o/petclinic", kind: "unknown", ref: "night-integration", attempt: 1, maxAttempts: 10, model: "openai:m", ciRunId: 77 }) }));
+    applyLine(db, line("team-a", "aaaaaaaaaaaa", { event: "case.meta", detail: JSON.stringify({ sha, subject: "Tighten owner validation", attempt: 3 }) }));
+    applyLine(db, line("team-a", "aaaaaaaaaaaa", { event: "case.meta", detail: "{not json" }));
+    db.close();
+    app = buildApi(paths, auth);
+    const headers = { authorization: "Bearer tok-a" };
+    const detail = (await app.inject({ url: "/api/ws/team-a/cases/aaaaaaaaaaaa", headers })).json() as Record<string, unknown>;
+    expect(detail).toMatchObject({ repo: "petclinic-night", github: "o/petclinic", ref: "night-integration", sha, subject: "Tighten owner validation", attempt: 3, maxAttempts: 10, model: "openai:m", ciRunId: 77, title: "Owner tests fail" });
+    const list = (await app.inject({ url: "/api/ws/team-a/cases", headers })).json() as { cases: Record<string, unknown>[] };
+    expect(list.cases[0]).toMatchObject({ repo: "petclinic-night", attempt: 3 });
+  });
+
+  it("serves the case's failing test output as text, for that workspace's case only", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    app = buildApi(paths, auth);
+    const headers = { authorization: "Bearer tok-a" };
+    expect((await app.inject({ url: "/api/ws/team-a/cases/aaaaaaaaaaaa/output", headers })).statusCode).toBe(404);
+    mkdirSync(paths.caseDir("team-a", "aaaaaaaaaaaa"), { recursive: true });
+    writeFileSync(path.join(paths.caseDir("team-a", "aaaaaaaaaaaa"), "failing-output.txt"), "[ERROR] Tests run: 1, Failures: 1\n");
+    const res = await app.inject({ url: "/api/ws/team-a/cases/aaaaaaaaaaaa/output", headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/^text\/plain/);
+    expect(res.body).toContain("Failures: 1");
+    expect((await app.inject({ url: "/api/ws/team-b/cases/bbbbbbbbbbbb/output", headers })).statusCode).toBe(404);
+  });
+
   it("is ready only when the state folder is writable", async () => {
     const paths = freshPaths();
     app = buildApi(paths, envAuth({}));

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { LogLine } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { STAGES } from "../schemas/case.js";
+import { CASE_META_EVENT, parseMeta, type CaseMeta } from "./case-meta.js";
 
 /** Most events one projector pass reads per file, so a huge log never blocks the scheduler. */
 const PROJECT_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -25,6 +26,8 @@ CREATE TABLE IF NOT EXISTS stages (
   workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, stage TEXT NOT NULL, status TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (workspace_id, case_id, stage));
 CREATE TABLE IF NOT EXISTS offsets (file TEXT PRIMARY KEY, offset INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS case_meta (
+  workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, meta TEXT NOT NULL, PRIMARY KEY (workspace_id, case_id));
 `;
 
 /** Open `state/nc.sqlite` (WAL, busy timeout). `readonly` for the API, which never writes. */
@@ -106,6 +109,9 @@ function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
     case "case.resumed":
       set("resumed = 1");
       break;
+    case CASE_META_EVENT:
+      mergeMeta(db, line);
+      break;
     case "case.completed":
       set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
         AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
@@ -116,6 +122,18 @@ function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
     default:
       break;
   }
+}
+
+/** Merge a `case.meta` line into the case's meta (later fields win; a field a line leaves out is kept). */
+function mergeMeta(db: DatabaseSync, line: LogLine): void {
+  const meta = parseMeta(line.detail);
+  if (meta === undefined) {
+    return;
+  }
+  const old = db.prepare("SELECT meta FROM case_meta WHERE workspace_id = ? AND case_id = ?").get(line.ws, line.caseId) as { meta: string } | undefined;
+  const merged = { ...(old === undefined ? {} : parseMeta(old.meta)), ...meta };
+  db.prepare(`INSERT INTO case_meta (workspace_id, case_id, meta) VALUES (?, ?, ?)
+    ON CONFLICT (workspace_id, case_id) DO UPDATE SET meta = excluded.meta`).run(line.ws, line.caseId, JSON.stringify(merged));
 }
 
 /**
@@ -172,7 +190,7 @@ function projectFile(db: DatabaseSync, file: string): number {
   return lines.length;
 }
 
-export interface CaseRow {
+export interface CaseRow extends CaseMeta {
   readonly caseId: string;
   readonly title: string;
   readonly night: string;
@@ -183,15 +201,25 @@ export interface CaseRow {
   readonly updatedAt: string;
 }
 
-const CASE_COLUMNS = "case_id AS caseId, title, night, status, stage, pr_number AS prNumber, resumed, updated_at AS updatedAt";
+const CASE_COLUMNS = "c.case_id AS caseId, c.title, c.night, c.status, c.stage, c.pr_number AS prNumber, c.resumed, c.updated_at AS updatedAt";
+
+/** Cases with their meta; a read model written before `case_meta` existed has none yet. */
+function casesFrom(db: DatabaseSync): string {
+  const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'case_meta'").get() !== undefined;
+  return hasMeta
+    ? `SELECT ${CASE_COLUMNS}, m.meta AS meta FROM cases c LEFT JOIN case_meta m ON m.workspace_id = c.workspace_id AND m.case_id = c.case_id`
+    : `SELECT ${CASE_COLUMNS}, NULL AS meta FROM cases c`;
+}
 
 function toCase(row: Record<string, unknown>): CaseRow {
-  return { ...(row as unknown as CaseRow), resumed: row["resumed"] === 1 };
+  const { meta, ...rest } = row;
+  const parsed = typeof meta === "string" ? parseMeta(meta) : undefined;
+  return { ...parsed, ...(rest as unknown as CaseRow), resumed: rest["resumed"] === 1 };
 }
 
 /** One workspace's cases, newest first. Every query names the workspace. */
 export function listCases(db: DatabaseSync, workspaceId: string, limit = 50, offset = 0): CaseRow[] {
-  const rows = db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
+  const rows = db.prepare(`${casesFrom(db)} WHERE c.workspace_id = ? ORDER BY c.updated_at DESC LIMIT ? OFFSET ?`)
     .all(workspaceId, Math.min(limit, MAX_PAGE), offset) as Record<string, unknown>[];
   return rows.map(toCase);
 }
@@ -204,7 +232,7 @@ export interface CaseDetail extends CaseRow {
 
 /** A case with its seven stages (unstarted ones `pending`) and its narration; undefined if not in this workspace. */
 export function getCase(db: DatabaseSync, workspaceId: string, caseId: string): CaseDetail | undefined {
-  const row = db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE workspace_id = ? AND case_id = ?`).get(workspaceId, caseId) as Record<string, unknown> | undefined;
+  const row = db.prepare(`${casesFrom(db)} WHERE c.workspace_id = ? AND c.case_id = ?`).get(workspaceId, caseId) as Record<string, unknown> | undefined;
   if (row === undefined) {
     return undefined;
   }

@@ -1,5 +1,7 @@
 import type { JsonObject, JsonValue } from "@future-agi/omega-core";
-import { TEST_RUNS } from "../constants.js";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS, TEST_RUNS } from "../constants.js";
 import { classifyRuns } from "../reproduce/reproducer.js";
 import { TestRunSchema } from "../schemas/case.js";
 import { CHECK_RUNNERS, SENTINEL_CHECKS, screenResult } from "../sentinel/screen.js";
@@ -61,6 +63,20 @@ function toJson(f: SentinelFinding): JsonValue {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as JsonValue;
 }
 
+/**
+ * The failing test output, kept in the case folder for the case page's log (`GET /cases/:id/output`). Live ports
+ * already write it on the first failing run; a recorded case writes its recording's excerpt. Never overwritten.
+ */
+function saveFailingOutput(ctx: CaseContext, failed: boolean): void {
+  const file = path.join(ctx.paths.caseDir(ctx.payload.workspaceId, ctx.payload.caseId), FAILING_OUTPUT_FILE);
+  const output = failed ? ctx.ports.failingOutput : "";
+  if (output === "" || existsSync(file)) {
+    return;
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
+}
+
 /** Reproduce: build + tests three times in the no-network sandbox; each run a journaled activity. */
 export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   await requireScreened(ctx, "reproduce", args, "run_tests");
@@ -77,6 +93,7 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
     ? `could not reproduce: ${runs.length} of ${runs.length} runs passed`
     : `${failed} of ${runs.length} runs failed${c.outcome === "flaky" ? `; flaky: ${c.flakyTests.join(", ")}` : ""}`;
   narrate(ctx, "reproduce", `Reproduce: ${c.outcome}`, why, "reproduce/test-run-1");
+  saveFailingOutput(ctx, failed > 0);
   // A PR under review, or a repo hunt on a green branch, goes on to the Hunter when its tests pass; any other passing case is done.
   const hunting = (ctx.payload.kind === "pr_review" || ctx.payload.kind === "repo_hunt") && ctx.ports.hunt !== undefined;
   return output("reproduce", "done", why, epoch, {
