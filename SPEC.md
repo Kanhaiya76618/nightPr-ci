@@ -536,46 +536,54 @@ Every `runs/<ws>/<date>.jsonl` line:
 
 ---
 
-## 12. Web UI (Jenkins look and feel, our own brand)
+## 12. Web UI (a dark-grey case console, our own brand)
 
-Jenkins-inspired layout and conventions with **our own name, logo and colours** (no Jenkins name, butler
-or branding). Vite + React + TypeScript in `ui/`, served by `src/api/` (Fastify) reading the read model,
-with SSE for live logs. Light and dark mode. Every status colour is paired with an icon or label.
+Our own name, words, logo and colours; nothing copied from another product. Vite + React + TypeScript in
+`ui/`, served by `src/api/` (Fastify) reading the read model, with SSE for live logs. The API is read-only
+except one write: `POST /api/ws/:ws/stop`, the existing stop control request (`state/STOP`), for a token
+holder of the workspace.
 
-**Layout:** header with product name, **workspace switcher** and search → breadcrumb
-(`Dashboard › petclinic-team › petclinic-night › #14`) → left task sidebar → main content.
+**Colours** live in one tokens file (`ui/src/tokens.css`); dark is the default, light is a choice.
+Background `#141414`, surface `#1c1c1c`, raised `#242424`, border `#2e2e2e`, text `#e8e8e8`, muted
+`#9b9b9b`, one accent: lantern yellow `#f5c84c` (logo, focus rings, selected stage). Status: done green
+`#3fb950`, working amber `#d29922` (soft pulse), needs-you amber outline, failed red `#f85149`, not-needed
+grey dashed, always with an icon and a text label (WCAG AA). No purple or navy anywhere (a test checks).
 
-### Pages
-1. **Dashboard**: job table (status dot, weather icon for the last 5 nights, repo, last success, last
-   failure, last duration, "Run now"). Side panels: **Night queue** (cases waiting, per workspace, with
-   fair-share position) and **Crew** (workers as Jenkins-style executors: idle/busy, which workspace and case).
-2. **Repo page**: **Stage View** grid (rows = nights/cases, columns = 7 stages, colour + duration, averages
-   on top). Sidebar: Status, Changes, Night reports, Configure (read-only), Health trend, Flaky tests.
-3. **Case page** (main demo screen): title, status pill, big result card; meta row (type, repo,
-   started, took, steps, cost, model); **pipeline graph**; selected stage panel with "Why", evidence and
-   collapsible console; sidebar: Status, Changes (culprit), Console Output, Pipeline Graph, Restart from
-   Stage, Replay, Evidence, **Proof receipt**, Sonar (gate + link), **Tirion** (Sonar check, cost), Eval,
-   **Sentinel** (verdict + findings), **Learned from** (lessons and their PRs), **Witness** (before/after).
-   Banner after a crash: "Resumed at Verify after restart: skipped 4 finished stages".
-4. **Bisect view**: commits between last green and HEAD as dots; tested ones coloured; culprit highlighted; probe log.
-5. **Morning report page**: same content as the Discord message, with links.
-6. **Live console**: SSE stream of the night's log, filterable by agent and workspace.
-7. **Workspace settings** (owner only): members, repos, budgets, schedule, secret *names* (never values).
-8. **Night Theatre**: live view of what the crew is doing: narrated steps with source links; Chromium
-   frames while Witness runs, Tirion's live diff, or test output; evidence so far. Replay mode is the
-   **Chromium player** (play, pause, speed, scrubber) for any finished case.
-9. **Security**: Sentinel verdicts per repo, quarantined commits with reasons, allowlist with who and when.
-10. **Lessons**: what Historian learned, with source PRs; confirm or reject proposed lessons; answer
-    agents' questions.
+**Layout**
+1. **Top bar**: moon logo + "NightCrawler", workspace select, "On duty, watching <repo>", crew status
+   ("2 workers"), Hide Glim, light/dark, and a red **Stop everything** button that asks "Stop all work
+   now?" and then only writes the stop control request.
+2. **Cases column** (left): filter tabs (All / CI failures / PRs / Bug hunts), a Needs you link, case cards
+   (status chip, short title, time), then **Repo watch**: one timestamped line per Watchman check.
+3. **Case card** (main): status chip, title and one line of where it is now; a callout on how it started;
+   meta row (Type, Repository, Started, Took, Steps, Cost, Model, tabular numbers); the **run timeline**
+   (seven round nodes Trigger → Deliver joined by a line that fills green as stages pass, a small card under
+   each, a legend: done, working now, needs you, stopped or failed, not needed for this case); the
+   selected **stage panel** (name + chip, "What happened", evidence bullets, collapsible console); the
+   **safety strip** (Guard, Budget, Sandbox: Docker with no network, Audit trail, Stop). After a crash a
+   banner says "Resumed at Reproduce after restart: skipped 2 finished stages and 9 finished steps".
+4. **Narrow screens**: one column; the run timeline turns vertical (circle nodes, green line for done,
+   the current node with an inner dot, later stages dimmed).
+5. **Tabs** in the same style: Case, **Stage View** (cases × 7 stages, colour + duration, averages on
+   top, running cell pulses), **Live console** (SSE, filter by agent and workspace), **Morning report**
+   (the Discord message's content, with links), **Night Theatre** (narrated steps with sources and the
+   **Chromium player**: play, pause, speed, scrubber).
+6. **Empty states**: one plain sentence and what to do next. Skeleton loaders, never a blank page.
 
-**Glim, the guide** (on every page): a small 3D glow-worm in the corner. Its seven body segments light
-up with the open case's stage statuses, its moods follow the crew's events, and its speech bubbles are
-narration events with source links, never made-up text. A first-visit tour walks through the
-Dashboard, a case, the Theatre and the report. A 2D version is used without WebGL or with reduced
-motion. Design: `docs/architecture.md` §20.
+Still to build when the API serves their data: Bisect view, Workspace settings (secret *names* only),
+Security (Sentinel verdicts, quarantined commits, allowlist) and Lessons (confirm or reject, answer agents).
 
-Buttons that change things (Run now, Restart from stage, Stop, Kill worker for the demo) only write a
-control request the crew picks up. The UI never calls GitHub directly.
+**Glim, the guide**: a flat, blocky SVG character (charcoal cube body, one wide visor with two square
+lantern-yellow eyes, stubby block legs, a small lantern in one hand). It stands on the run timeline node
+of the current stage and hops (~400 ms arc) to the next node when a stage passes; on a failure it sits
+and holds up a small red sign; when a case needs you it waves toward the Needs you link; at a finished
+Deliver it does a little jump. Its speech bubble says what passed or stopped in the stage's own words
+(from narration) plus one fixed line on what happens next; clicking it opens that stage. The first-visit
+tour reuses the bubble. With `prefers-reduced-motion` it does not hop, it just appears at the node. It
+never covers text or buttons, and "Hide Glim" is remembered. Skill: `.agents/skills/guide-character`.
+
+Buttons that change things only write a control request the crew picks up (today: Stop). The UI never
+calls GitHub directly.
 
 ---
 

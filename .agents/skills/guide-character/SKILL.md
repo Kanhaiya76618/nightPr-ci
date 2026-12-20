@@ -1,115 +1,83 @@
 ---
 name: guide-character
-description: How to build Glim, NightCrawler's 3D guide - a glow-worm whose seven glowing segments show the case's seven stages, whose moods follow crew events, and whose speech bubbles are only narration events with sources. Covers the guideState function, the 3D body with three and @react-three/fiber, the 2D SVG fallback, the first-visit tour, performance and accessibility. Use when writing ui/src/guide, the tour, or anything that makes Glim move or speak.
+description: How to build Glim, NightCrawler's guide - a flat blocky SVG character that stands on the run timeline node of the case's current stage, hops to the next node when a stage passes, sits with a red sign on failure, waves when a case needs you, and speaks only from the crew's narration plus fixed next-step lines. Covers glimPose and glimBubble, the SVG figure, CSS motion and reduced motion, Hide Glim, the first-visit tour and accessibility. Use when writing ui/src/guide, the run timeline, the tour, or anything that makes Glim move or speak.
 ---
 
 # Glim, the guide
 
-Design and the reasons behind it: `docs/architecture.md` §20. This file covers how to build it.
+SPEC.md §12 says what the UI is; this file covers how to build Glim.
 
 ## The rule that matters most
 
-Glim never makes things up. Every bubble is a **narration event** from the stream
-(`{ what, why, source: { type, ref, url, excerpt } }`), shown with its source link. No text is written
-in the UI, and Glim makes no model calls. That is NightCrawler's honesty rule, applied to the mascot.
+Glim never makes things up. What its bubble says about a case comes from the crew: a stage's status and
+its `why` (from narration). The only words the UI adds are fixed product copy for what a stage does next
+("Now looking for the cause.") and for the case's state ("Screen needs you. See the Needs you link.").
+Glim makes no model calls.
 
-## 1. State: one pure function, tests first
+## 1. State: pure functions, tests first (`ui/src/guide/glim-pose.ts`)
 
 ```ts
-type Mood = "idle" | "working" | "thinking" | "waiting" | "happy" | "sad" | "needsYou" | "alarmed" | "asleep" | "waking";
-type SegmentGlow = "unlit" | "done" | "running" | "needsPerson" | "failed" | "skipped";
-interface GuideState {
-  mood: Mood;
-  segments: readonly [SegmentGlow, SegmentGlow, SegmentGlow, SegmentGlow, SegmentGlow, SegmentGlow, SegmentGlow]; // trigger..deliver
-  lamp: "normal" | "alert" | "amber";
-  bubble?: { text: string; sourceUrl?: string; sourceLabel?: string };
-}
-export function guideState(prev: GuideState, event: CrewEvent): GuideState; // returns a new object, never mutates
+type GlimAction = "stand" | "sign" | "wave" | "jump";
+interface GlimPose { at: number; from: number; hop: boolean; action: GlimAction; motion: boolean }
+function currentStageIndex(statuses: readonly string[]): number;
+function glimPose(statuses: readonly string[], previousAt: number | undefined, reducedMotion: boolean): GlimPose;
+function glimBubble(stages: readonly { stage: string; status: string; why: string }[]): { stage: string; text: string };
 ```
 
-Map events to state:
-- Stage status events set `segments[i]`.
-- The mood comes from the latest event:
-  - `tirion.start` / `model.call` → `thinking`;
-  - `sonar.wait` → `waiting`;
-  - `case.done` with pass → `happy`;
-  - failure → `sad`;
-  - `needs_person` → `needsYou`;
-  - `sentinel.quarantine` → `alarmed`, with the lamp set to `alert`;
-  - SSE disconnect → `asleep`;
-  - `resume` → `waking`.
-- After a few seconds with no new events, the mood decays back to `idle`.
-- The bubble is set only from narration events.
+- The current stage is the first `failed` or `needs_person` one, else the one `running`, else the first not
+  yet passed (`done`/`skipped`); Deliver when all passed.
+- `hop` is true when the current node changed since the last render of the same case; never with reduced
+  motion (`from === at`, `motion: false`).
+- `action`: `sign` on failed, `wave` on needs you, `jump` when every stage passed, else `stand`.
+- Bubble: "<Stage> passed: <its why>. <fixed next line>"; "Stopped at <Stage>: <why>"; "<Stage> needs
+  you. See the Needs you link."; "All seven stages are done."
 
-**Tests to write first:**
-- each event maps to its mood and segment glow;
-- after a quarantine, the lamp stays `alert` until the verdict changes;
-- no bubble appears without a narration event;
-- the input state is never mutated;
-- a resume event carries the "Picked up at <Stage> (stage n of 7)" line.
+`guideState` (`guideState.ts`) still maps crew events to a mood; the page uses `asleep` (SSE lost) to
+close Glim's eyes.
 
-## 2. The 3D body (M4)
+**Tests:** Glim sits on the current stage node and moves when the stage changes; reduced motion disables
+the hop; each action; each bubble wording; no bubble words beyond narration and the fixed lines.
 
-Use `three` + `@react-three/fiber` only (no extra helper packages), with procedural geometry:
+## 2. The figure (`ui/src/guide/Glim.tsx`)
 
-| Part | Geometry | Material |
+SVG + CSS only, no image files, no 3D library:
+
+| Part | Drawing | Colour token |
 |---|---|---|
-| Head | sphere r≈0.55, slightly squashed | matte ink-violet (`#2B2350`-ish), roughness 0.8 |
-| Visor | a flattened rounded box or a cut sphere band across the front | near-black glossy; eyes drawn on it as two emissive rounded bars |
-| Headlamp | small cylinder + emissive disc on the forehead | warm white, red when `lamp === "alert"`, amber when blinking |
-| Moon notch | a small crescent (two overlapping circles) at the visor corner | emissive pale yellow |
-| 7 segments | spheres, radius shrinking 0.42 → 0.22 toward the tail, overlapping a little | frosted glass: `MeshStandardMaterial` with `transparent`, `opacity ≈ 0.85` and `emissive` set to the stage colour (avoid transmission materials: too slow) |
+| Body | rounded square (cube front) | `--glim-body`, edge `--glim-edge` |
+| Visor | one wide rounded bar across the face | `--glim-visor` |
+| Eyes | two squares on the visor (flat bars when asleep) | `--accent` (lantern yellow) |
+| Legs | two stubby blocks (none when sitting) | `--glim-body` |
+| Lantern | small frame with a lit pane, in one hand | `--accent` |
+| Sign | small red board with `!` (failed) | `--failed` |
 
-**Motion:** keep each animation short and cheap.
-- Segments follow a sine wave along the spine (y offset by index × phase).
-- `working`: a ripple runs from head to tail.
-- `happy`: a hop with a green flash running from tail to head.
-- `asleep`: the spine curls into a ring and the eyes become `– –`.
+All colours come from `ui/src/tokens.css`; never a hex value in a component or another stylesheet.
 
-All motion is driven in `useFrame` from the current mood; never set React state per frame.
+## 3. Placement and motion
 
-## 3. Performance (no lag, however many people watch)
+- `GlimTrack` is an item inside the run timeline's node grid: the first row when horizontal, the last
+  column when vertical, so Glim stands right above (or beside) its node and never over a node, a card,
+  text or a button. `--glim-at` / `--glim-from` place it at `(i + 0.5) / 7` of the track.
+- A hop is a CSS keyframe (~400 ms, short arc) from `--glim-from` to `--glim-at`; the element is keyed
+  by `from-at-action`, so each change replays it once. Jump and wave are short keyframes too.
+- `prefers-reduced-motion` (and `glim-still`) turn every animation off: it just appears at the node.
+- `GlimSpeech` is its own row above the timeline: a button whose click opens that stage.
+- "Hide Glim" in the top bar hides both, remembered in `localStorage` (`nc-glim-hidden`).
 
-- One canvas of about 200×200 px, `React.lazy`-loaded as its own chunk, so pages load without three.js.
-- Device pixel ratio capped with `dpr={[1, 1.5]}`; antialiasing on; no shadows.
-- `frameloop="demand"` when idle; at most 30 fps while animating (invalidate on a timer); stop on
-  `document.hidden`.
-- About 5k triangles in total, and no textures, model files or fonts to load or license.
-- It runs only in the browser, driven by the SSE stream the page already has, so the server does no
-  extra work.
+## 4. Tour
 
-## 4. 2D fallback (ships first, in M3)
+On a first visit Glim, with its speech bubble, walks through five stops: the Cases column, the run
+timeline, the Night Theatre tab, the Morning report tab, and Needs you. Each stop highlights its
+element, shows one fixed sentence, and has Next and Skip. Esc always closes it; seen state is per browser.
 
-An SVG Glim drawn from the same `GuideState`: a head with eyes, and seven circles coloured by
-`segments`. Use it when:
-- WebGL isn't available;
-- `prefers-reduced-motion` is set (shown as a static pose);
-- the user turns animation off (a setting stored per user).
+## 5. Accessibility
 
-## 5. Tour
+- Glim is `role="img"` with `aria-label="Glim is at <Stage>"`; the bubble text is mirrored in an
+  `aria-live="polite"` region.
+- Timeline nodes are buttons labelled "<Stage>: <status label>, <duration>".
+- Status colours are always paired with an icon and a text label; focus rings are lantern yellow.
 
-On a first visit, Glim walks through five stops: the Dashboard queue, a case's pipeline, the Night
-Theatre, the morning report, and "Needs you". Each stop:
-- highlights its element;
-- shows one sentence from a fixed list (product copy, not crew claims);
-- has Next and Skip buttons.
+## 6. Keep it ours
 
-Esc always closes the tour. Seen state is stored per user.
-
-## 6. Accessibility
-
-- Glim is a `<button aria-label="Glim, the guide: what is the crew doing?">`.
-- Bubbles are mirrored in an `aria-live="polite"` region.
-- Segment meaning is also given in text ("Stage 6 of 7, Verify: running").
-- Status colours are always paired with an icon or a label, as everywhere in the UI.
-
-## 7. Keep it ours
-
-Don't add a nightcap, a plush baby face, a tail spike, a blue body, teleport smoke, eyebrows or a
-paperclip shape (see §20.2 for the characters these come from). The segments-as-pipeline idea is the
-signature: keep it.
-
-## Dependencies
-
-`three` and `@react-three/fiber` are new: check them first (npm page, maintainers, install scripts, OSV),
-pin exact versions, and install with `npm ci` from the lockfile.
+An original design: no nightcap, no plush face, no mouth or eyebrows, no blue or purple, nothing that
+looks like another product's mascot. Charcoal cube, one visor, square yellow eyes, a lantern.
