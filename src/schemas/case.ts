@@ -21,6 +21,10 @@ export const CaseKindSchema = z.enum([
 ]);
 export type CaseKind = z.infer<typeof CaseKindSchema>;
 
+/** A signature field: plain JSON values only (queue payloads are JSON). */
+export const SignatureValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+export type SignatureFields = Readonly<Record<string, z.infer<typeof SignatureValueSchema>>>;
+
 export const CaseIdSchema = z.string().regex(/^[0-9a-f]{12}$/, "a case id is 12 hex chars");
 
 /** What the queue item carries. Never a secret: queue events and checkpoints are plain text. */
@@ -32,6 +36,16 @@ export const CasePayloadSchema = z.strictObject({
   title: z.string().min(1),
   night: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   replayDir: z.string().min(1).optional(),
+  /** Live cases: the recorded signature fields the case id was fingerprinted from (SPEC §7). */
+  signature: z.record(z.string(), SignatureValueSchema).optional(),
+  /** Live cases: what the case is about on the target (a branch, its head SHA, a PR number). */
+  target: z
+    .strictObject({
+      ref: z.string().min(1),
+      sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
+      prNumber: z.number().int().positive().optional(),
+    })
+    .optional(),
 });
 export type CasePayload = z.infer<typeof CasePayloadSchema>;
 

@@ -60,6 +60,16 @@ export const GITHUB_TIMEOUT_MS = 15_000;
 export const GITHUB_MAX_ATTEMPTS = 4;
 export const GITHUB_RETRY_BASE_MS = 1_000;
 export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
+/** Case sources: open PRs and Sonar issues read per poll, and the most new cases one workspace gets a night. */
+export const POLL_OPEN_PRS = 30;
+export const POLL_SONAR_ISSUES = 100;
+export const MAX_NEW_CASES_PER_NIGHT = 50;
+/** How often the scheduler polls each live repo. */
+export const REPO_POLL_MS = 10 * 60_000;
+/** Live GitHub client: attempts per call, first backoff (doubles), and the longest rate-limit wait. */
+export const GITHUB_MAX_ATTEMPTS = 4;
+export const GITHUB_RETRY_BASE_MS = 1_000;
+export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
 
 /** Verifier: SonarQube MCP Server call timeout; SonarQube Cloud request timeout and PR-gate wait. */
 export const SONAR_MCP_TIMEOUT_MS = 60_000;

@@ -77,6 +77,10 @@ export class Paths {
   get readModel(): string {
     return path.join(this.state, "nc.sqlite");
   }
+  /** The last nightly run the scheduler started for a workspace (its due time). */
+  nightRun(workspaceId: string): string {
+    return path.join(this.state, "nights", `${ws(workspaceId)}.json`);
+  }
   /** ETag cache for read-only GitHub calls. */
   etagCache(workspaceId: string): string {
     return path.join(this.state, "etags", `${ws(workspaceId)}.json`);
