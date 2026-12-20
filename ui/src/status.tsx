@@ -1,17 +1,22 @@
-/** Status pill: colour plus an icon and a label, never colour alone. */
-const ICON: Readonly<Record<string, string>> = {
-  done: "✓",
-  running: "●",
-  needs_person: "!",
-  failed: "✕",
-  skipped: "–",
-  pending: "○",
-};
+import { STATUS_META, toStatus } from "./stage-cell.js";
 
+/** Status pill: colour plus an icon and a label, never colour alone. */
 export function Status({ status }: { readonly status: string }) {
+  const s = toStatus(status);
   return (
-    <span className={`status status-${status}`}>
-      <span aria-hidden="true">{ICON[status] ?? "?"}</span> {status === "skipped" ? "not needed" : status.replace("_", " ")}
+    <span className={`status status-${s}`}>
+      <span aria-hidden="true">{STATUS_META[s].icon}</span> {STATUS_META[s].label}
+    </span>
+  );
+}
+
+/** A status dot for dense tables; the label stays readable for screen readers and on hover. */
+export function StatusDot({ status }: { readonly status: string }) {
+  const s = toStatus(status);
+  return (
+    <span className={`dot dot-${s}`} title={STATUS_META[s].label}>
+      <span aria-hidden="true">{STATUS_META[s].icon}</span>
+      <span className="sr-only">{STATUS_META[s].label}</span>
     </span>
   );
 }
