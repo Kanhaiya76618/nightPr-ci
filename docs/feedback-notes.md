@@ -57,6 +57,18 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
   documented `reclaimStaleLease(root)` (or an opt-in `staleLease: "reclaim"` policy) that checks pid plus
   start time, a host id in the lease, and the root and owner as container labels. The docs don't mention
   the lease at all, and a durable workflow's "take over the started step" is exactly when it bites.
+- 2026-12-21: `DockerSandbox` anti-leak false positive on macOS (Docker Desktop). A dependency prefetch
+  (`mvn dependency:go-offline`, worktree entries listed in `antiLeak.readOnlyPaths` and
+  `commandMutationMetadataOnlyPaths`) ran 17 minutes and exited 0, then failed with "Sandbox anti-leak
+  policy detected command mutation of protected path: .devcontainer (the command ran and exited 0; its
+  changes stay: the restored copy does not match) (and 4 more protected paths, reported to onViolation)".
+  `git status` in the worktree was clean afterwards: no file content changed. The only difference we could
+  see is directory metadata (mtimes rewritten by the restore). The error doesn't say which attribute
+  differed, and "its changes stay" sounds alarming when nothing changed. What would help: name the
+  attribute (mode, mtime, owner, xattr) and both values, and document which metadata the check compares
+  on bind mounts where Docker Desktop's file sharing can change it. Our workaround: stop mounting the
+  worktree for the prefetch and give it a scratch folder with only `pom.xml` (which also exposes less of
+  the repo to a networked container).
 
 ## Tirion
 
