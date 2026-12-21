@@ -29,8 +29,9 @@ workspaces:
         github: Kanhaiya76618/spring-petclinic-night
         sandbox: { image: maven:3.9-eclipse-temurin-17, network: false, cpus: 2, memory: 3g }
         commands:
-          build: ./mvnw -q -DskipTests compile
-          test: ./mvnw -q test
+          # The image's mvn (./mvnw downloads Maven), offline: a prefetch step fills the case's Maven cache first.
+          build: mvn -B -o -DskipTests compile
+          test: mvn -B -o test
         tests: { paths: ["src/test/**"], retries: 3, modifyExisting: false, addNew: true }
         upgrades: { order: [patch, minor], major: report-only }
         bisect: { maxProbes: 12, maxMinutes: 60 }
@@ -40,7 +41,7 @@ workspaces:
         learn: { mergedPrs: 50, lessonTtlDays: 90 }
         hunt: { repo: { maxCandidates: 5 } }   # nightly repo bug hunt (a repo_hunt case per night)
         witness:                    # Chromium journeys in witness/journeys/petclinic-night/
-          build: ./mvnw -q -o -DskipTests package
+          build: mvn -B -o -q -DskipTests package
           appImage: eclipse-temurin:17-jre
           appCommand: [sh, -c, "java -jar /app/spring-petclinic-*.jar"]
           appDir: target

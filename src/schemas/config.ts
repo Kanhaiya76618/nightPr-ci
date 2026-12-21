@@ -38,7 +38,7 @@ export const WitnessConfigSchema = z.strictObject({
   /** Folder of the built app in the worktree (mounted read-only at /app). */
   appDir: z.string().min(1),
   appPort: z.number().int().positive().default(8080),
-  /** Command that builds the app in the no-network sandbox before the journeys (e.g. `./mvnw -q -o -DskipTests package`). */
+  /** Command that builds the app in the no-network sandbox before the journeys (e.g. `mvn -B -o -q -DskipTests package`). */
   build: z.string().min(1).optional(),
 });
 export type WitnessConfig = z.infer<typeof WitnessConfigSchema>;
