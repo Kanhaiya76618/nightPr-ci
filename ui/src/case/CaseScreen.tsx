@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { canRestart, restartFrom } from "../restart.js";
 import type { CaseDetail } from "../api.js";
 import { GlimDesk } from "../guide/GlimDesk.js";
 import { GlimContext } from "../guide/glim-context.js";
@@ -72,18 +73,38 @@ function MetaLine({ c, lines, now }: { readonly c: CaseDetail; readonly lines: r
   return <p className="case-meta">{parts.map((p, i) => <span key={i}>{i === 0 ? null : <span className="sep" aria-hidden="true"> · </span>}{p}</span>)}</p>;
 }
 
+/** "Restart from stage": for a failed or Needs-you case, any stage it reached; asks first, then writes the request. */
+function RestartMenu({ ws, c }: { readonly ws: string; readonly c: CaseDetail }) {
+  const [said, setSaid] = useState<string>();
+  const allowed = canRestart(c.status);
+  const restart = (stage: string): void => {
+    restartFrom(ws, c.caseId, stage, (q) => window.confirm(q)).then(
+      (r) => setSaid(r.status === "requested" ? `Restart from ${titleCase(stage)} requested: the crew picks it up in a few seconds.` : r.status === "refused" ? r.message : undefined),
+      () => setSaid("The API did not answer; use nightcrawler restart-from on the crew host."),
+    );
+  };
+  return (
+    <details className="menu">
+      <summary className="btn">Restart from stage ▾</summary>
+      <div className="menu-list">
+        <p className="muted">{allowed
+          ? "The stage you pick and every later one run again. Steps that change GitHub check first, so nothing is done twice."
+          : "Only a failed case or one in Needs you can restart."}</p>
+        <ul>{c.stages.map((s) => (
+          <li key={s.stage}><button type="button" className="btn btn-quiet" disabled={!allowed || s.status === "pending"} onClick={() => restart(s.stage)}>{titleCase(s.stage)}</button></li>
+        ))}</ul>
+        {said === undefined ? null : <p className="restart-said" role="status">{said}</p>}
+      </div>
+    </details>
+  );
+}
+
 function Actions({ ws, c }: { readonly ws: string; readonly c: CaseDetail }) {
   const pr = c.pullRequest ?? c.prNumber ?? undefined;
   const prUrl = pr === undefined || c.github === undefined ? undefined : `${GITHUB}${c.github}/pull/${pr}`;
   return (
     <div className="case-actions">
-      <details className="menu">
-        <summary className="btn">Restart from stage ▾</summary>
-        <div className="menu-list">
-          <p className="muted">The crew has no restart request yet. A stopped case resumes from its last checkpoint when it runs again.</p>
-          <ul>{c.stages.map((s) => <li key={s.stage}><button type="button" className="btn btn-quiet" disabled>{titleCase(s.stage)}</button></li>)}</ul>
-        </div>
-      </details>
+      <RestartMenu ws={ws} c={c} />
       <a className="btn" href={href.theatre(ws, c.caseId)}>Replay</a>
       {prUrl === undefined
         ? <span title="No pull request yet: the crew opens a draft PR in Verify, once the fix passes its checks."><button type="button" className="btn" disabled>Open PR</button></span>
