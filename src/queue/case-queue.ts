@@ -116,7 +116,9 @@ export class CaseQueue {
     return this.list().filter((item) => item.tenantId === workspaceId && caseIdOf(item) === caseId).sort((a, b) => a.enqueueAt - b.enqueueAt);
   }
 
+  /** Items of this kind; reads catch up first, since workers in other processes append to the same log. */
   list(state?: WorkQueueItem["state"]): readonly WorkQueueItem[] {
+    this.queue.refresh();
     return this.queue.list({ kind: CASE_KIND, ...(state === undefined ? {} : { state }) });
   }
 

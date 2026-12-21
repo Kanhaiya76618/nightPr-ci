@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createWorkQueue } from "@future-agi/omega-core";
@@ -101,10 +101,36 @@ describe("dedup by fingerprint", () => {
     const lease = q.leaseNext("w1");
     q.fail(lease?.leaseId ?? "", "Ran out of attempts (3 of 3). Last error: boom", false);
     expect(enqueueCandidates(q, log, [red("a".repeat(40))], NOW)).toEqual({ enqueued: 0, deduped: 1, deferred: 0 });
+    expect(enqueueCandidates(q, log, [red("a".repeat(40))], NOW)).toEqual({ enqueued: 0, deduped: 1, deferred: 0 });
     expect(q.list("queued")).toHaveLength(0);
-    expect(readLog(paths, "team-a").some((l) => l.event === "case.parked")).toBe(true);
+    const parked = readLog(paths, "team-a").filter((l) => l.event === "case.parked");
+    expect(parked.map((l) => l.detail)).toEqual(["CI red on night-integration: build: parked, waiting for you; only restart-from runs it again"]);
+    expect(readLog(paths, "team-a").filter((l) => l.event === "case.enqueued")).toHaveLength(1);
     expect(enqueueCandidates(q, log, [red("b".repeat(40))], NOW)).toEqual({ enqueued: 1, deduped: 0, deferred: 0 });
     expect(q.list("queued").map((i) => (i.payload as { target?: { sha?: string } }).target?.sha)).toEqual(["b".repeat(40)]);
+  });
+
+  it("sees a case another process parked: the scheduler's queue never re-enqueues it on the same commit", () => {
+    const paths = new Paths(mkdtempSync(path.join(tmpdir(), "nc-src-")));
+    mkdirSync(paths.state, { recursive: true });
+    const workspaces = [{ id: "team-a", weight: 1, maxConcurrentCases: 2 }];
+    const scheduler = new CaseQueue({ workspaces, databasePath: paths.queue });
+    const worker = new CaseQueue({ workspaces, databasePath: paths.queue });
+    const log = new NightLog(paths, "team-a");
+    const red: CaseCandidate = {
+      workspaceId: "team-a", repo: "pet", kind: "unknown", title: "CI red on night-integration: build", priority: "high",
+      signature: { summary: `ci:night-integration:${"a".repeat(40)}:build` }, target: { ref: "night-integration", sha: "a".repeat(40) },
+    };
+    try {
+      enqueueCandidates(scheduler, log, [red], NOW);
+      const lease = worker.leaseNext("w1");
+      worker.fail(lease?.leaseId ?? "", "Ran out of attempts (3 of 3). Last error: boom", false);
+      expect(enqueueCandidates(scheduler, log, [red], NOW)).toEqual({ enqueued: 0, deduped: 1, deferred: 0 });
+      expect(readLog(paths, "team-a").filter((l) => l.event === "case.enqueued")).toHaveLength(1);
+    } finally {
+      scheduler.close();
+      worker.close();
+    }
   });
 
   it("caps a workspace at 50 new cases a night and counts the rest", () => {

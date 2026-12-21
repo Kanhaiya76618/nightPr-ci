@@ -195,11 +195,30 @@ export interface EnqueueSummary {
   readonly deferred: number;
 }
 
-/** The case's latest queue item ended for good (failed, not retryable, or out of retries): it waits in Needs you. */
-function isParked(items: readonly WorkQueueItem[], payload: CasePayload): boolean {
+/**
+ * The case's latest queue item if it ended for good (failed, not retryable, or out of retries): the case waits in
+ * Needs you, and only `restart-from` runs it again.
+ */
+function parkedItem(items: readonly WorkQueueItem[], payload: CasePayload): WorkQueueItem | undefined {
   const mine = items.filter((i) => i.tenantId === payload.workspaceId && caseIdOf(i) === payload.caseId);
   const latest = [...mine].sort((a, b) => b.enqueueAt - a.enqueueAt)[0];
-  return latest?.state === "failed" || latest?.state === "dead";
+  return latest?.state === "failed" || latest?.state === "dead" ? latest : undefined;
+}
+
+/** Parked queue items already reported, per queue: "parked, waiting for you" is logged once, not on every poll. */
+const reportedParked = new WeakMap<CaseQueue, Set<string>>();
+
+function reportParkedOnce(queue: CaseQueue, log: NightLog, payload: CasePayload, item: WorkQueueItem): void {
+  const seen = reportedParked.get(queue) ?? new Set<string>();
+  reportedParked.set(queue, seen);
+  if (seen.has(item.id)) {
+    return;
+  }
+  seen.add(item.id);
+  log.write({
+    caseId: payload.caseId, agent: "Watchman", event: "case.parked", idempotentSkip: true,
+    detail: `${payload.title}: parked, waiting for you; only restart-from runs it again`,
+  });
 }
 
 /** Put candidates on the fair queue: deduplicated by case id, at most MAX_NEW_CASES_PER_NIGHT per workspace. */
@@ -218,9 +237,10 @@ export function enqueueCandidates(queue: CaseQueue, log: NightLog, candidates: r
   let deferred = 0;
   for (const c of candidates) {
     const payload = candidatePayload(c, now, timeZone);
-    if (isParked(items, payload)) {
-      // A case parked in Needs you runs again only when someone restarts it; a newer commit is a new case id.
-      log.write({ caseId: payload.caseId, agent: "Watchman", event: "case.parked", idempotentSkip: true, detail: `${payload.title} is parked in Needs you; restart it to run again` });
+    const parked = parkedItem(items, payload);
+    if (parked !== undefined) {
+      // Same commit: do nothing (a red CI case's id includes the commit SHA, so a newer red commit is a new case).
+      reportParkedOnce(queue, log, payload, parked);
       deduped++;
       continue;
     }
