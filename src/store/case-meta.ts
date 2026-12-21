@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CASE_MAX_ATTEMPTS } from "../constants.js";
+import { MAX_CASE_ATTEMPTS } from "../constants.js";
 import type { CasePayload } from "../schemas/case.js";
 import type { Config } from "../schemas/config.js";
 import { REPLAY_DETECTIVE_MODEL } from "../workflow/case-workflow.js";
@@ -9,6 +9,9 @@ import { REPLAY_DETECTIVE_MODEL } from "../workflow/case-workflow.js";
  * run it came from, the attempt and the model. Written as one `case.meta` night-log line (JSON in `detail`) when a
  * worker leases the case, and again when a live case resolves its commit; the read model merges them.
  */
+/** The longest Needs you reason kept in the read model. */
+export const NEEDS_YOU_MAX_CHARS = 2_000;
+
 export const CaseMetaSchema = z.object({
   repo: z.string().optional(),
   /** `owner/name` on GitHub. */
@@ -23,6 +26,8 @@ export const CaseMetaSchema = z.object({
   attempt: z.number().int().positive().optional(),
   maxAttempts: z.number().int().positive().optional(),
   model: z.string().optional(),
+  /** Why the case waits for a person (a `case.needs_person` line), e.g. it ran out of attempts. */
+  needsYou: z.string().max(NEEDS_YOU_MAX_CHARS).optional(),
 });
 export type CaseMeta = z.infer<typeof CaseMetaSchema>;
 
@@ -41,7 +46,7 @@ export function leaseMeta(payload: CasePayload, config: Config, attempt: number)
   return defined({
     repo: payload.repo, github: repo?.github, kind: payload.kind,
     ref: t?.ref, sha: t?.sha, pullRequest: t?.prNumber, ciRunId: t?.ciRunId, ciRunUrl: t?.ciRunUrl,
-    attempt, maxAttempts: CASE_MAX_ATTEMPTS,
+    attempt, maxAttempts: MAX_CASE_ATTEMPTS,
     model: payload.replayDir === undefined ? ws?.models?.detective : REPLAY_DETECTIVE_MODEL,
   });
 }

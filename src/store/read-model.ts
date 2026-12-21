@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { LogLine } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { STAGES } from "../schemas/case.js";
-import { CASE_META_EVENT, parseMeta, type CaseMeta } from "./case-meta.js";
+import { CASE_META_EVENT, NEEDS_YOU_MAX_CHARS, parseMeta, type CaseMeta } from "./case-meta.js";
 
 /** Most events one projector pass reads per file, so a huge log never blocks the scheduler. */
 const PROJECT_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -110,23 +110,29 @@ function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
       set("resumed = 1");
       break;
     case CASE_META_EVENT:
-      mergeMeta(db, line);
-      break;
-    case "case.completed":
-      set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
-        AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
-      break;
-    case "case.failed":
-      set("status = 'failed'");
+      mergeMeta(db, line, parseMeta(line.detail));
       break;
     default:
+      applyCaseEnd(db, line, set);
       break;
   }
 }
 
+/** How a case ended: done, failed, or waiting for a person (with why). */
+function applyCaseEnd(db: DatabaseSync, line: LogLine, set: (sql: string) => void): void {
+  if (line.event === "case.needs_person") {
+    set("status = 'needs_person'");
+    mergeMeta(db, line, { needsYou: line.detail.slice(0, NEEDS_YOU_MAX_CHARS) });
+  } else if (line.event === "case.completed") {
+    set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
+      AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
+  } else if (line.event === "case.failed") {
+    set("status = 'failed'");
+  }
+}
+
 /** Merge a `case.meta` line into the case's meta (later fields win; a field a line leaves out is kept). */
-function mergeMeta(db: DatabaseSync, line: LogLine): void {
-  const meta = parseMeta(line.detail);
+function mergeMeta(db: DatabaseSync, line: LogLine, meta: CaseMeta | undefined): void {
   if (meta === undefined) {
     return;
   }

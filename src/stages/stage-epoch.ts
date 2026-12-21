@@ -1,4 +1,5 @@
 import {
+  omegaDurableTaskStepIdempotencyKey,
   planOmegaDurableTaskRecovery,
   runOmegaDurableTaskEpoch,
   type JsonValue,
@@ -55,19 +56,10 @@ export async function runStageEpoch(
   const { workspaceId, caseId } = ctx.payload;
   const base = stageTaskId(workspaceId, caseId, stage);
   const taskId = options.taskSuffix === undefined ? base : `${base}/${options.taskSuffix}`;
-  const epochId = options.epochId ?? STAGE_EPOCH_ID;
+  const baseEpoch = options.epochId ?? STAGE_EPOCH_ID;
   const tenancy = { workspaceId };
   const agent = STAGE_AGENT[stage];
-  const plan = await planOmegaDurableTaskRecovery({
-    taskId,
-    epochId,
-    journal: ctx.journal,
-    tenancy,
-    expectedStepIds: steps.map((s) => s.id),
-  });
-  if (plan.failedStepIds.length > 0) {
-    throw new Error(`stage ${stage} has failed steps (${plan.failedStepIds.join(", ")}); it needs a new attempt`);
-  }
+  const { epochId, plan, earlier } = await currentGeneration(ctx, taskId, baseEpoch, steps.map((s) => s.id));
   for (const step of plan.startedStepIds) {
     ctx.log.write({
       caseId, agent, stage, step, event: "step.takeover", resumed: true,
@@ -83,7 +75,11 @@ export async function runStageEpoch(
     journal: ctx.journal,
     tenancy,
     takeOverStepIds: plan.startedStepIds,
-    steps: steps.map((s) => toDefinition(ctx, stage, s)),
+    steps: steps.map((s) => toDefinition(ctx, stage, s, {
+      key: omegaDurableTaskStepIdempotencyKey({ taskId, epochId: baseEpoch, stepId: s.id, tenancy }),
+      ...(earlier.succeeded.has(s.id) ? { carried: earlier.succeeded.get(s.id) } : {}),
+      retried: earlier.failed.has(s.id),
+    })),
   });
   const results = collectResults(ctx, stage, receipt.steps);
   if (receipt.status !== "succeeded") {
@@ -114,15 +110,76 @@ function collectResults(
   return results;
 }
 
-function toDefinition(ctx: CaseContext, stage: StageName, step: StageStep): OmegaDurableTaskStepDefinition {
+/** Each failed generation of a stage's epoch is followed by `<epoch>~2`, `<epoch>~3`, ... (a failed step is final in its epoch). */
+const GENERATION = "~";
+
+function generationOf(epochId: string, base: string): number | undefined {
+  if (epochId === base) {
+    return 1;
+  }
+  const n = epochId.startsWith(`${base}${GENERATION}`) ? Number(epochId.slice(base.length + 1)) : Number.NaN;
+  return Number.isInteger(n) && n >= 2 ? n : undefined;
+}
+
+interface Earlier {
+  /** Activity results that succeeded in an earlier generation: carried over, not run again. */
+  readonly succeeded: ReadonlyMap<string, JsonValue>;
+  /** Steps that failed in an earlier generation: they run again. */
+  readonly failed: ReadonlySet<string>;
+}
+
+/**
+ * The epoch generation this attempt runs in. A step that failed is final within its epoch, so when the latest
+ * generation has a failed step the stage moves to the next one: the failed step runs again, and the steps that
+ * succeeded before are carried over from the journal (never run twice).
+ */
+async function currentGeneration(ctx: CaseContext, taskId: string, base: string, expectedStepIds: readonly string[]) {
+  const tenancy = { workspaceId: ctx.payload.workspaceId };
+  const records = (await ctx.journal.list({ taskId })).filter((r) => generationOf(r.epochId, base) !== undefined);
+  let generation = Math.max(1, ...records.map((r) => generationOf(r.epochId, base) ?? 1));
+  const name = (g: number): string => (g === 1 ? base : `${base}${GENERATION}${g}`);
+  let plan = await planOmegaDurableTaskRecovery({ taskId, epochId: name(generation), journal: ctx.journal, tenancy, expectedStepIds });
+  if (plan.failedStepIds.length > 0) {
+    generation += 1;
+    plan = await planOmegaDurableTaskRecovery({ taskId, epochId: name(generation), journal: ctx.journal, tenancy, expectedStepIds });
+  }
+  const older = records.filter((r) => (generationOf(r.epochId, base) ?? 1) < generation);
+  const succeeded = new Map<string, JsonValue>();
+  for (const r of older) {
+    if (r.status === "succeeded" && r.stepKind === "activity" && r.result !== undefined) {
+      succeeded.set(r.stepId, r.result);
+    }
+  }
+  const failed = new Set(older.filter((r) => r.status === "failed").map((r) => r.stepId));
+  return { epochId: name(generation), plan, earlier: { succeeded, failed } satisfies Earlier };
+}
+
+interface Carry {
+  /** The step's idempotency key in the stage's first generation: the same in every attempt. */
+  readonly key: string;
+  readonly carried?: JsonValue;
+  readonly retried: boolean;
+}
+
+function toDefinition(ctx: CaseContext, stage: StageName, step: StageStep, carry: Carry): OmegaDurableTaskStepDefinition {
   const { caseId } = ctx.payload;
   const agent = STAGE_AGENT[stage];
   return {
     stepId: step.id,
     stepKind: step.kind,
-    handler: async ({ idempotencyKey, priorResults }) => {
+    handler: async ({ priorResults }) => {
+      if (carry.carried !== undefined) {
+        ctx.log.write({
+          caseId, agent, stage, step: step.id, event: "step.replayed", idempotentSkip: true, resumed: ctx.resumed,
+          detail: "succeeded in an earlier attempt; carried over from the journal, not run again",
+        });
+        return { result: carry.carried };
+      }
+      if (carry.retried) {
+        ctx.log.write({ caseId, agent, stage, step: step.id, event: "step.retried", resumed: ctx.resumed, detail: "failed in an earlier attempt; running it again" });
+      }
       ctx.log.write({ caseId, agent, stage, step: step.id, event: "step.started", resumed: ctx.resumed });
-      const result = await step.run({ idempotencyKey, prior: priorResults });
+      const result = await step.run({ idempotencyKey: carry.key, prior: priorResults });
       ctx.log.write({
         caseId, agent, stage, step: step.id, event: "step.finished", resumed: ctx.resumed,
         idempotentSkip: isSkip(result), detail: summarize(result),

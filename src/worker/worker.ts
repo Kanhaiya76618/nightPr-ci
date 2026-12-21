@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { SqliteOmegaDurableTaskJournalStore, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { errorText, say, sleep } from "../cli/output.js";
-import { LEASE_RENEW_MS, WORKER_POLL_MS } from "../constants.js";
+import { LEASE_RENEW_MS, MAX_CASE_ATTEMPTS, WORKER_POLL_MS } from "../constants.js";
 import { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { CaseQueue, type CaseLease } from "../queue/case-queue.js";
@@ -79,6 +79,9 @@ async function work(
 ): Promise<void> {
   const { payload } = lease;
   const log = new NightLog(options.paths, payload.workspaceId);
+  if (parkSpentCase(queue, log, lease, options.workerId)) {
+    return;
+  }
   const lost = new AbortController();
   log.write({ caseId: payload.caseId, agent: options.workerId, event: "case.leased", detail: `attempt ${lease.item.attempts + 1}` });
   log.write({ caseId: payload.caseId, agent: options.workerId, event: CASE_META_EVENT, detail: metaDetail(leaseMeta(payload, options.config, lease.item.attempts + 1)) });
@@ -159,6 +162,25 @@ function plugSandboxPorts(paths: Paths, payload: CasePayload, log: NightLog, fix
     recallLessons: (query: string) => recallLessons(openLessonStore(paths, payload.workspaceId, payload.repo), query),
   };
   return dockerReplayPorts({ base, paths, payload, log, image, dockerPath, docker: dockerRunner(dockerPath) });
+}
+
+/**
+ * A case past MAX_CASE_ATTEMPTS is not run again: it goes to Needs you with its last error, and its queue item is
+ * failed as not retryable, so it is never re-queued (a new enqueue of the same case id is a no-op).
+ */
+export function parkSpentCase(queue: { fail(leaseId: string, error: string, retryable: boolean): unknown }, log: NightLog, lease: CaseLease, workerId: string): boolean {
+  if (lease.item.attempts < MAX_CASE_ATTEMPTS) {
+    return false;
+  }
+  const last = lease.item.lastError ?? "no error was recorded";
+  const reason = `Ran out of attempts (${MAX_CASE_ATTEMPTS} of ${MAX_CASE_ATTEMPTS}). Last error: ${last}`;
+  log.write({ caseId: lease.payload.caseId, agent: workerId, event: "case.needs_person", detail: reason });
+  try {
+    queue.fail(lease.leaseId, reason, false);
+  } catch (error) {
+    log.write({ caseId: lease.payload.caseId, agent: workerId, event: "lease.settle_failed", detail: errorText(error) });
+  }
+  return true;
 }
 
 function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: CaseOutcome, workerId: string): void {

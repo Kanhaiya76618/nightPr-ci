@@ -6,8 +6,10 @@ export const LEASE_VISIBILITY_MS = 15_000;
 export const LEASE_RENEW_MS = 5_000;
 /** How often an idle worker asks the queue for work. */
 export const WORKER_POLL_MS = 1_000;
-/** A case is dead-lettered after this many lease attempts (a crash costs one attempt). */
-export const CASE_MAX_ATTEMPTS = 10;
+/** Attempts a case gets (a crash costs one). The next lease parks it in Needs you with its last error. */
+export const MAX_CASE_ATTEMPTS = 3;
+/** The queue's own limit: one lease past MAX_CASE_ATTEMPTS, the one that parks the case. */
+export const CASE_MAX_ATTEMPTS = MAX_CASE_ATTEMPTS + 1;
 /** Delay before a failed case is retried by the queue. */
 export const CASE_RETRY_MS = 30_000;
 
