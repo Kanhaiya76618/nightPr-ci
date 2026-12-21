@@ -195,26 +195,17 @@ export interface EnqueueSummary {
   readonly deferred: number;
 }
 
-/**
- * The case's latest queue item if it ended for good (failed, not retryable, or out of retries): the case waits in
- * Needs you, and only `restart-from` runs it again.
- */
-function parkedItem(items: readonly WorkQueueItem[], payload: CasePayload): WorkQueueItem | undefined {
-  const mine = items.filter((i) => i.tenantId === payload.workspaceId && caseIdOf(i) === payload.caseId);
-  const latest = [...mine].sort((a, b) => b.enqueueAt - a.enqueueAt)[0];
-  return latest?.state === "failed" || latest?.state === "dead" ? latest : undefined;
-}
-
-/** Parked queue items already reported, per queue: "parked, waiting for you" is logged once, not on every poll. */
+/** Parked cases already reported, per queue: "parked, waiting for you" is logged once, not on every poll. */
 const reportedParked = new WeakMap<CaseQueue, Set<string>>();
 
-function reportParkedOnce(queue: CaseQueue, log: NightLog, payload: CasePayload, item: WorkQueueItem): void {
+function reportParkedOnce(queue: CaseQueue, log: NightLog, payload: CasePayload, item: WorkQueueItem | undefined): void {
   const seen = reportedParked.get(queue) ?? new Set<string>();
   reportedParked.set(queue, seen);
-  if (seen.has(item.id)) {
+  const key = `${payload.workspaceId}/${payload.caseId}/${item?.id ?? ""}`;
+  if (seen.has(key)) {
     return;
   }
-  seen.add(item.id);
+  seen.add(key);
   log.write({
     caseId: payload.caseId, agent: "Watchman", event: "case.parked", idempotentSkip: true,
     detail: `${payload.title}: parked, waiting for you; only restart-from runs it again`,
@@ -224,7 +215,7 @@ function reportParkedOnce(queue: CaseQueue, log: NightLog, payload: CasePayload,
 /** Put candidates on the fair queue: deduplicated by case id, at most MAX_NEW_CASES_PER_NIGHT per workspace. */
 export function enqueueCandidates(queue: CaseQueue, log: NightLog, candidates: readonly CaseCandidate[], now: Date, timeZone = "UTC"): EnqueueSummary {
   const items = queue.list();
-  const known = new Set(items.map((item) => `${item.tenantId ?? ""}\u0000${item.idempotencyKey}`));
+  const known = new Set(items.map((item) => `${item.tenantId ?? ""}\u0000${caseIdOf(item)}`));
   const tonight = new Map<string, number>();
   const night = nightOf(now, timeZone);
   for (const item of items) {
@@ -237,23 +228,22 @@ export function enqueueCandidates(queue: CaseQueue, log: NightLog, candidates: r
   let deferred = 0;
   for (const c of candidates) {
     const payload = candidatePayload(c, now, timeZone);
-    const parked = parkedItem(items, payload);
-    if (parked !== undefined) {
-      // Same commit: do nothing (a red CI case's id includes the commit SHA, so a newer red commit is a new case).
-      reportParkedOnce(queue, log, payload, parked);
-      deduped++;
-      continue;
-    }
     const isKnown = known.has(`${payload.workspaceId}\u0000${payload.caseId}`);
     if (!isKnown && (tonight.get(payload.workspaceId) ?? 0) >= MAX_NEW_CASES_PER_NIGHT) {
       deferred++;
       continue;
     }
+    // The queue enqueues a case only when it is not queued, running, parked or done (one entry per case).
     const result = queue.enqueue(payload, c.priority);
-    log.write({
-      caseId: payload.caseId, agent: "Watchman", event: result.deduped ? "case.deduped" : "case.enqueued",
-      idempotentSkip: result.deduped, detail: payload.title,
-    });
+    if (result.status === "parked") {
+      // Same commit: do nothing (a red CI case's id includes the commit SHA, so a newer red commit is a new case).
+      reportParkedOnce(queue, log, payload, result.item);
+    } else {
+      log.write({
+        caseId: payload.caseId, agent: "Watchman", event: result.deduped ? "case.deduped" : "case.enqueued",
+        idempotentSkip: result.deduped, detail: result.deduped ? `${payload.title} (already ${result.status})` : payload.title,
+      });
+    }
     if (result.deduped) {
       deduped++;
     } else {

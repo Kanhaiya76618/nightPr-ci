@@ -77,10 +77,14 @@ export function restartCase(input: RestartInput): CasePayload {
   } else {
     saveCheckpoint(file, rewound);
   }
+  // The same one-entry-per-case check as the Watchman's: only a parked or done case reopens.
+  const queued = queue.enqueue(payload, "high", "restart");
+  if (queued.deduped) {
+    throw new RestartRefused(`case ${caseId} is already ${queued.status}; only a failed case or one in Needs you can restart`);
+  }
   log.write({
     caseId, agent: "Watchman", stage, event: "case.restarted",
     detail: `restart ${payload.restart?.count ?? 1} from ${title(stage)}: this stage and every later one run again, attempts start over`,
   });
-  queue.enqueue(payload, "high");
   return payload;
 }
