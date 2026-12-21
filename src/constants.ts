@@ -43,6 +43,9 @@ export const DEPENDENCY_COOLDOWN_HOURS = 72;
 export const TEST_RUN_TIMEOUT_MS = 15 * 60_000;
 /** Reproducer: how many times tests run (SPEC §5). */
 export const TEST_RUNS = 3;
+/** Reproducer: the dependency prefetch's limit, and how many output lines explain a run that could not run. */
+export const PREFETCH_TIMEOUT_MS = 20 * 60_000;
+export const REPRODUCE_REASON_LINES = 30;
 /** Reproducer: our owner record and Omega's lease each compute the process start time; they may differ by this much. */
 export const SANDBOX_OWNER_START_TOLERANCE_MS = 2_000;
 

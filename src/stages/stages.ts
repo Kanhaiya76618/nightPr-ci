@@ -68,6 +68,9 @@ function deliverWhy(args: StageArgs, prNumber: number, merged: boolean): string 
   if (args["outcome"] === "passed") {
     return "could not reproduce: all test runs passed";
   }
+  if (args["outcome"] === "could_not_run") {
+    return "infra_error: the tests could not run (Needs you)";
+  }
   if (prNumber === 0) {
     return "report-only case";
   }

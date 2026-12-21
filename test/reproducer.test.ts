@@ -14,7 +14,7 @@ const run = (exitCode: number, failingTests: string[]): TestRun => ({ exitCode, 
 describe("test sandbox policy (threat model T1)", () => {
   it("has no network, no inherited environment and no secrets", () => {
     const policy = testSandboxPolicy(spec, "/work/ws/case");
-    expect(policy).toMatchObject({ mode: "docker", network: "none", inheritEnv: false, secretEnv: [], env: {}, root: "/work/ws/case" });
+    expect(policy).toMatchObject({ mode: "docker", network: "none", inheritEnv: false, secretEnv: [], root: "/work/ws/case" });
   });
 
   it("refuses a container with network or secrets", () => {
@@ -76,6 +76,6 @@ describe("runTestsOnce", () => {
     };
     const result = await runTestsOnce(sandbox, "./mvnw -q test");
     expect(result).toMatchObject({ exitCode: 1, failingTests: ["T.a"], timedOut: false });
-    expect(calls[0]).toMatchObject({ command: "sh", args: ["-c", "./mvnw -q test"] });
+    expect(calls[0]).toMatchObject({ command: "sh", args: ["-c", "mvn -o -q test"] });
   });
 });

@@ -72,6 +72,10 @@ export const TestRunSchema = z.strictObject({
   failingTests: z.array(z.string()),
   durationMs: z.number().int().min(0),
   timedOut: z.boolean().default(false),
+  /** Surefire results were in the output ("Tests run:" or failing test ids). Absent on older runs. */
+  ranTests: z.boolean().optional(),
+  /** When no test ran: the last output lines, as the reason. */
+  reason: z.string().optional(),
 });
 export type TestRun = z.infer<typeof TestRunSchema>;
 

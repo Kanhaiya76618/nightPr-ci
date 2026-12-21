@@ -8,7 +8,7 @@ import { CHECK_RUNNERS, SENTINEL_CHECKS, screenResult } from "../sentinel/screen
 import type { SentinelFinding } from "../sentinel/types.js";
 import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
 import type { CaseContext } from "./context.js";
-import { runStageEpoch, type StageStep } from "./stage-epoch.js";
+import { runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
 import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
 
 export async function trigger(ctx: CaseContext): Promise<JsonObject> {
@@ -63,6 +63,17 @@ function toJson(f: SentinelFinding): JsonValue {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as JsonValue;
 }
 
+/** No test ran: Needs you as an infra_error, with the last output lines as the reason. */
+function couldNotRun(ctx: CaseContext, epoch: StageEpoch, reason: string): JsonObject {
+  const why = `infra_error: the tests could not run (no test results). Last output:\n${reason}`;
+  narrate(ctx, "reproduce", "Reproduce: the tests could not run", why, "reproduce/test-run-1");
+  ctx.log.write({ caseId: ctx.payload.caseId, agent: "Reproducer", stage: "reproduce", event: "case.needs_person", detail: why });
+  saveFailingOutput(ctx, true);
+  return output("reproduce", "needs_person", why, epoch, {
+    outcome: "could_not_run", classification: "infra_error", route: "deliver", failingTests: [], flakyTests: [], excerpt: reason,
+  });
+}
+
 /**
  * The failing test output, kept in the case folder for the case page's log (`GET /cases/:id/output`). Live ports
  * already write it on the first failing run; a recorded case writes its recording's excerpt. Never overwritten.
@@ -77,17 +88,28 @@ function saveFailingOutput(ctx: CaseContext, failed: boolean): void {
   writeFileSync(file, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
 }
 
-/** Reproduce: build + tests three times in the no-network sandbox; each run a journaled activity. */
+/**
+ * Reproduce: after Screen cleared the case, a dependency prefetch (its own container, with network), then build +
+ * tests three times offline in the no-network sandbox; each a journaled activity. A run with no test results is
+ * "could not run": the case goes to Needs you as an infra_error with the run's last output lines, never to Investigate.
+ */
 export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   await requireScreened(ctx, "reproduce", args, "run_tests");
-  const steps: StageStep[] = Array.from({ length: TEST_RUNS }, (_, i) => ({
+  const prefetch = ctx.ports.prefetch;
+  const testSteps: StageStep[] = Array.from({ length: TEST_RUNS }, (_, i) => ({
     id: `test-run-${i + 1}`,
     kind: "activity",
     run: async () => ({ ...(await ctx.ports.runTests(i + 1)) }),
   }));
+  const steps: StageStep[] = prefetch === undefined
+    ? testSteps
+    : [{ id: "prefetch", kind: "activity", run: async () => ({ ...(await prefetch()) }) }, ...testSteps];
   const epoch = await runStageEpoch(ctx, "reproduce", steps, { onTakeover: sandboxTakeover(ctx, "reproduce") });
-  const runs = steps.map((s) => TestRunSchema.parse(epoch.results[s.id]));
+  const runs = testSteps.map((s) => TestRunSchema.parse(epoch.results[s.id]));
   const c = classifyRuns(runs);
+  if (c.outcome === "could_not_run") {
+    return couldNotRun(ctx, epoch, c.reason ?? "no test results");
+  }
   const failed = runs.filter((r) => r.exitCode !== 0).length;
   const why = c.outcome === "passed"
     ? `could not reproduce: ${runs.length} of ${runs.length} runs passed`
