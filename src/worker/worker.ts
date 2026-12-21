@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { SqliteOmegaDurableTaskJournalStore, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { errorText, say, sleep } from "../cli/output.js";
-import { LEASE_RENEW_MS, MAX_CASE_ATTEMPTS, WORKER_POLL_MS } from "../constants.js";
-import { NightLog } from "../log/night-log.js";
+import { CASE_BUSY_RETRY_MS, LEASE_RENEW_MS, MAX_CASE_ATTEMPTS, WORKER_POLL_MS } from "../constants.js";
+import { FencedNightLog } from "../log/fenced-log.js";
+import { LIVE_FOREIGN_LEASE } from "../reproduce/sandbox-recovery.js";
+import type { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { CaseQueue, type CaseLease } from "../queue/case-queue.js";
 import { loadFixture } from "../replay/fixture.js";
@@ -78,7 +80,7 @@ async function work(
   drain: AbortSignal,
 ): Promise<void> {
   const { payload } = lease;
-  const log = new NightLog(options.paths, payload.workspaceId);
+  const log = new FencedNightLog(options.paths, payload.workspaceId, payload.caseId, lease.leaseId, () => queue.isCurrentLease(lease.leaseId));
   if (parkSpentCase(queue, log, lease, options.workerId)) {
     return;
   }
@@ -183,10 +185,17 @@ export function parkSpentCase(queue: { fail(leaseId: string, error: string, retr
   return true;
 }
 
-function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: CaseOutcome, workerId: string): void {
+/**
+ * Settle the lease. A case busy on another worker (a live foreign sandbox lease) is handed back with `defer`, which
+ * uses no attempt, and its state is not touched. Exported for tests.
+ */
+export function settle(queue: CaseQueue, log: NightLog, lease: CaseLease, outcome: CaseOutcome, workerId: string): void {
   const caseId = lease.payload.caseId;
   try {
-    if (outcome.status === "succeeded") {
+    if ((log instanceof FencedNightLog && log.busy) || (outcome.error ?? "").includes(LIVE_FOREIGN_LEASE)) {
+      queue.defer(lease.leaseId, "case busy on another worker", CASE_BUSY_RETRY_MS);
+      log.write({ caseId, agent: workerId, event: "case.busy", detail: `case busy on another worker; lease handed back, no attempt used: ${outcome.error ?? ""}` });
+    } else if (outcome.status === "succeeded") {
       queue.complete(lease.leaseId, { caseId });
       say(`case ${caseId} (${lease.payload.workspaceId}) finished`);
     } else if (outcome.status === "stopped") {

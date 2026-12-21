@@ -21,6 +21,7 @@ import type { CasePayload } from "../schemas/case.js";
 import { STAGE_AGENT, type CaseContext, type CasePorts } from "../stages/context.js";
 import type { GithubPort } from "../tools/github-port.js";
 import { parseDiagnosis } from "../stages/fix-stages.js";
+import { FencedNightLog } from "../log/fenced-log.js";
 import { DETECTIVE_INSTRUCTIONS, DETECTIVE_TOOLS, REPLAY_DETECTIVE_MODEL, caseWorkflow, detectiveSpec, stageTools } from "./case-workflow.js";
 import {
   isFinished, isSavedPhase, loadCheckpoint, resumeMessage, rewindCheckpoint, saveCheckpoint, stageOf, type SavedCheckpoint,
@@ -232,6 +233,9 @@ function savedUntrusted(saved: SavedCheckpoint): boolean {
 function onWorkflowEvent(ctx: CaseContext, file: string, event: AgentWorkflowStreamEvent): void {
   const { workspaceId, caseId } = ctx.payload;
   if (event.kind === "workflow.checkpointed" && event.checkpoint !== undefined && isSavedPhase(event.checkpoint)) {
+    if (ctx.log instanceof FencedNightLog && !ctx.log.mayWrite()) {
+      return; // Not this worker's case any more (fencing): its checkpoint is not written.
+    }
     saveCheckpoint(file, { workspaceId, caseId, workflowRunId: event.workflowRunId, checkpoint: event.checkpoint });
     return;
   }

@@ -9,6 +9,7 @@ import {
 import { CASE_MAX_ATTEMPTS, CASE_RETRY_MS, LEASE_VISIBILITY_MS } from "../constants.js";
 import { CasePayloadSchema, type CasePayload } from "../schemas/case.js";
 import type { WorkspaceConfig } from "../schemas/config.js";
+import { CaseGuard, type GuardState } from "./case-guard.js";
 import { chooseLease, type WorkspaceLoad } from "./fairness.js";
 
 export const CASE_KIND = "case";
@@ -35,10 +36,12 @@ export class CaseQueue {
   private readonly queue: WorkQueue;
   private readonly now: () => number;
   private readonly workspaces: CaseQueueOptions["workspaces"];
+  private readonly guard: CaseGuard;
 
   constructor(options: CaseQueueOptions) {
     this.now = options.now ?? Date.now;
     this.workspaces = options.workspaces;
+    this.guard = new CaseGuard(options.databasePath, this.now);
     this.queue = options.queue ?? createWorkQueue({
       ...(options.databasePath === undefined
         ? {}
@@ -49,17 +52,68 @@ export class CaseQueue {
     });
   }
 
-  /** Enqueue a case. A second enqueue of the same case id in the same workspace is a no-op read. */
-  enqueue(payload: CasePayload, priority: WorkQueueItemPriority = "normal"): { deduped: boolean; item: WorkQueueItem } {
+  /**
+   * Enqueue a case, at most one queued-or-leased entry per (workspace, case), claimed in queue.sqlite. A case that
+   * is queued, running, parked (Needs you) or done is not enqueued again: the call is a no-op that says which.
+   * `restart` (restart-from) may reopen a parked or done case, never a queued or running one.
+   */
+  enqueue(payload: CasePayload, priority: WorkQueueItemPriority = "normal", mode: "new" | "restart" = "new"): EnqueueResult {
     const valid = CasePayloadSchema.parse(payload);
-    return this.queue.enqueue({
-      tenantId: valid.workspaceId,
-      idempotencyKey: queueKey(valid),
-      kind: CASE_KIND,
-      priority,
-      maxAttempts: CASE_MAX_ATTEMPTS,
-      payload: valid,
-    });
+    const { workspaceId: ws, caseId } = valid;
+    const latest = this.reconcile(ws, caseId);
+    const won = mode === "restart" ? this.guard.reopen(ws, caseId) || this.guard.claim(ws, caseId) : this.guard.claim(ws, caseId);
+    if (!won) {
+      return { deduped: true, status: this.statusOf(ws, caseId, latest), ...(latest === undefined ? {} : { item: latest }) };
+    }
+    try {
+      const r = this.queue.enqueue({
+        tenantId: ws, idempotencyKey: queueKey(valid), kind: CASE_KIND, priority, maxAttempts: CASE_MAX_ATTEMPTS, payload: valid,
+      });
+      if (r.deduped) {
+        this.guard.set(ws, caseId, guardOf(r.item.state));
+      }
+      return { deduped: r.deduped, status: r.deduped ? liveStatus(r.item.state) : "enqueued", item: r.item };
+    } catch (error) {
+      this.guard.release(ws, caseId);
+      throw error;
+    }
+  }
+
+  /**
+   * Bring the case's guard row in line with its queue items (cases queued before the guard existed, or a worker
+   * that died before it settled). A fresh claim whose item is not written yet is left alone for CLAIM_GRACE_MS.
+   */
+  private reconcile(ws: string, caseId: string): WorkQueueItem | undefined {
+    const latest = this.itemsFor(ws, caseId).at(-1);
+    if (latest === undefined) {
+      return undefined;
+    }
+    const actual = guardOf(latest.state);
+    const row = this.guard.get(ws, caseId);
+    const settled = row !== undefined && row.state === "active" && actual !== "active" && this.now() - row.updatedAt > CLAIM_GRACE_MS;
+    if (row === undefined || settled || (actual === "active" && row.state !== "active")) {
+      this.guard.set(ws, caseId, actual);
+    }
+    return latest;
+  }
+
+  private statusOf(ws: string, caseId: string, latest: WorkQueueItem | undefined): EnqueueStatus {
+    const row = this.guard.get(ws, caseId);
+    if (row?.state === "parked" || row?.state === "done") {
+      return row.state;
+    }
+    return latest === undefined ? "queued" : liveStatus(latest.state);
+  }
+
+  /** True while this lease is the case's current one (fencing: only its holder writes the case's state). */
+  isCurrentLease(leaseId: string): boolean {
+    this.queue.refresh();
+    return this.list("leased").some((item) => item.leaseId === leaseId);
+  }
+
+  /** Hand a lease back without using an attempt (the case is busy elsewhere); it is leasable again after `retryInMs`. */
+  defer(leaseId: string, reason: string, retryInMs: number): WorkQueueItem {
+    return this.queue.defer(leaseId, reason, { retryInMs });
   }
 
   /** Lease the next case this worker may take, honouring every workspace's cap. */
@@ -85,11 +139,19 @@ export class CaseQueue {
   }
 
   complete(leaseId: string, result: Record<string, string | number | boolean>): WorkQueueItem {
-    return this.queue.complete(leaseId, { result });
+    return this.settled(this.queue.complete(leaseId, { result }));
   }
 
   fail(leaseId: string, error: string, retryable: boolean): WorkQueueItem {
-    return this.queue.fail(leaseId, error, { retryable, retryInMs: CASE_RETRY_MS });
+    return this.settled(this.queue.fail(leaseId, error, { retryable, retryInMs: CASE_RETRY_MS }));
+  }
+
+  /** A settled item frees or parks its case's guard row (done, or Needs you); a retried one stays active. */
+  private settled(item: WorkQueueItem): WorkQueueItem {
+    if (item.tenantId !== undefined) {
+      this.guard.set(item.tenantId, caseIdOf(item), guardOf(item.state));
+    }
+    return item;
   }
 
   /** Live leases whose last holder is one of these worker ids (used by the supervisor at start). */
@@ -124,6 +186,7 @@ export class CaseQueue {
 
   close(): void {
     this.queue.close?.();
+    this.guard.close();
   }
 
   private activeLeases(): WorkQueueItem[] {
@@ -177,6 +240,32 @@ export function queueKey(payload: CasePayload): string {
 export function caseIdOf(item: WorkQueueItem): string {
   const id = (item.payload as { caseId?: unknown }).caseId;
   return typeof id === "string" ? id : item.idempotencyKey;
+}
+
+export type EnqueueStatus = "enqueued" | "queued" | "running" | "parked" | "done";
+
+export interface EnqueueResult {
+  /** True when nothing was added (the case is already queued, running, parked or done). */
+  readonly deduped: boolean;
+  readonly status: EnqueueStatus;
+  readonly item?: WorkQueueItem;
+}
+
+/** How long a fresh claim may wait for its queue item before the guard believes the queue instead. */
+const CLAIM_GRACE_MS = 30_000;
+
+function guardOf(state: WorkQueueItem["state"]): GuardState {
+  if (state === "done") {
+    return "done";
+  }
+  return state === "failed" || state === "dead" ? "parked" : "active";
+}
+
+function liveStatus(state: WorkQueueItem["state"]): EnqueueStatus {
+  if (state === "leased") {
+    return "running";
+  }
+  return state === "queued" ? "queued" : guardOf(state) === "done" ? "done" : "parked";
 }
 
 function toCaseLease(leased: LeasedWork): CaseLease {

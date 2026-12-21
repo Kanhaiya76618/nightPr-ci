@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { LogLine } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { STAGES } from "../schemas/case.js";
+import { isStateEvent } from "../log/fenced-log.js";
 import { CASE_META_EVENT, NEEDS_YOU_MAX_CHARS, parseMeta, type CaseMeta } from "./case-meta.js";
 
 /** Most events one projector pass reads per file, so a huge log never blocks the scheduler. */
@@ -28,6 +29,8 @@ CREATE TABLE IF NOT EXISTS stages (
 CREATE TABLE IF NOT EXISTS offsets (file TEXT PRIMARY KEY, offset INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS case_meta (
   workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, meta TEXT NOT NULL, PRIMARY KEY (workspace_id, case_id));
+CREATE TABLE IF NOT EXISTS case_lease (
+  workspace_id TEXT NOT NULL, case_id TEXT NOT NULL, lease TEXT NOT NULL, PRIMARY KEY (workspace_id, case_id));
 `;
 
 /** Open `state/nc.sqlite` (WAL, busy timeout). `readonly` for the API, which never writes. */
@@ -70,7 +73,30 @@ export function applyLine(db: DatabaseSync, line: LogLine): void {
   }
   db.prepare(`INSERT INTO cases (workspace_id, case_id, title, night, status, updated_at) VALUES (?, ?, ?, ?, 'pending', ?)
     ON CONFLICT (workspace_id, case_id) DO UPDATE SET updated_at = excluded.updated_at`).run(line.ws, line.caseId, line.caseId, line.night, line.ts);
+  if (fencedOut(db, line)) {
+    return;
+  }
   applyCaseEvent(db, line);
+}
+
+/**
+ * Fencing: a lease line makes its lease the case's current one; a state line carrying any other lease (a worker
+ * that lost the case) is kept in the event log but does not change the case.
+ */
+function fencedOut(db: DatabaseSync, line: LogLine): boolean {
+  if (line.lease === undefined) {
+    return false;
+  }
+  if (line.event === "case.leased") {
+    db.prepare(`INSERT INTO case_lease (workspace_id, case_id, lease) VALUES (?, ?, ?)
+      ON CONFLICT (workspace_id, case_id) DO UPDATE SET lease = excluded.lease`).run(line.ws, line.caseId, line.lease);
+    return false;
+  }
+  if (!isStateEvent(line.event, line.stage ?? undefined)) {
+    return false;
+  }
+  const current = db.prepare("SELECT lease FROM case_lease WHERE workspace_id = ? AND case_id = ?").get(line.ws, line.caseId) as { lease: string } | undefined;
+  return current !== undefined && current.lease !== line.lease;
 }
 
 /** Case and stage status changes for one line of a case. */

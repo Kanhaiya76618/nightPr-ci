@@ -20,6 +20,8 @@ import type { DockerRun } from "../witness/witness.js";
 /** The label Omega 1.5.0 puts on every DockerSandbox source container (DOCKER_SOURCE_SANDBOX_LABEL). */
 export const OMEGA_SOURCE_CONTAINER_LABEL = "com.futureagi.omega.docker-sandbox";
 export const SANDBOX_OWNER_FILE = "sandbox-owner.json";
+/** Omega's words when another live process holds the worktree's sandbox lease: the case is busy elsewhere. */
+export const LIVE_FOREIGN_LEASE = "foreign live lease";
 
 const LeaseSchema = z.object({
   canonicalRoot: z.string(),

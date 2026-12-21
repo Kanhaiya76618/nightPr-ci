@@ -19,6 +19,8 @@ export interface LogLine {
   readonly what?: string;
   readonly why?: string;
   readonly source?: NarrationSource;
+  /** The queue lease of the worker that wrote it (fencing). */
+  readonly lease?: string;
 }
 
 export interface NarrationSource {
@@ -38,6 +40,8 @@ export interface LogEntry {
   readonly costUsd?: number;
   readonly idempotentSkip?: boolean;
   readonly resumed?: boolean;
+  /** The queue lease the writer holds (fencing: a state line from a stale lease is ignored). */
+  readonly lease?: string;
 }
 
 export interface Narration {
@@ -47,6 +51,8 @@ export interface Narration {
   readonly what: string;
   readonly why: string;
   readonly source?: NarrationSource;
+  /** The queue lease of the worker that wrote it (fencing). */
+  readonly lease?: string;
 }
 
 /**
@@ -84,6 +90,7 @@ export class NightLog {
       costUsd: entry.costUsd ?? 0,
       idempotentSkip: entry.idempotentSkip ?? false,
       resumed: entry.resumed ?? false,
+      ...(entry.lease === undefined ? {} : { lease: entry.lease }),
     };
   }
 

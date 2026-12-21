@@ -12,6 +12,8 @@ export const MAX_CASE_ATTEMPTS = 3;
 export const CASE_MAX_ATTEMPTS = MAX_CASE_ATTEMPTS + 1;
 /** Delay before a failed case is retried by the queue. */
 export const CASE_RETRY_MS = 30_000;
+/** A case busy on another worker is leasable again after this long (no attempt used). */
+export const CASE_BUSY_RETRY_MS = 30_000;
 
 /** Child restart backoff: first delay, cap, and the uptime that resets it. */
 export const RESTART_BACKOFF_BASE_MS = 500;
