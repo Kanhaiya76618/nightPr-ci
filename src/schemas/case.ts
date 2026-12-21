@@ -51,6 +51,8 @@ export const CasePayloadSchema = z.strictObject({
       ciRunUrl: z.string().url().optional(),
     })
     .optional(),
+  /** A restart (`restart-from`): this stage and every later one run again, in a fresh epoch per stage. */
+  restart: z.strictObject({ fromStage: z.enum(STAGES), count: z.number().int().positive() }).optional(),
 });
 export type CasePayload = z.infer<typeof CasePayloadSchema>;
 

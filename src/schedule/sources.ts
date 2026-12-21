@@ -1,8 +1,8 @@
-import type { WorkQueueItemPriority } from "@future-agi/omega-core";
+import type { WorkQueueItem, WorkQueueItemPriority } from "@future-agi/omega-core";
 import { z } from "zod";
 import { MAX_NEW_CASES_PER_NIGHT, POLL_OPEN_PRS, POLL_SONAR_ISSUES } from "../constants.js";
 import type { NightLog } from "../log/night-log.js";
-import type { CaseQueue } from "../queue/case-queue.js";
+import { caseIdOf, type CaseQueue } from "../queue/case-queue.js";
 import type { CaseKind, CasePayload, SignatureFields } from "../schemas/case.js";
 import type { WorkspaceConfig } from "../schemas/config.js";
 import { caseId, signatureFor } from "../store/fingerprint.js";
@@ -195,6 +195,13 @@ export interface EnqueueSummary {
   readonly deferred: number;
 }
 
+/** The case's latest queue item ended for good (failed, not retryable, or out of retries): it waits in Needs you. */
+function isParked(items: readonly WorkQueueItem[], payload: CasePayload): boolean {
+  const mine = items.filter((i) => i.tenantId === payload.workspaceId && caseIdOf(i) === payload.caseId);
+  const latest = [...mine].sort((a, b) => b.enqueueAt - a.enqueueAt)[0];
+  return latest?.state === "failed" || latest?.state === "dead";
+}
+
 /** Put candidates on the fair queue: deduplicated by case id, at most MAX_NEW_CASES_PER_NIGHT per workspace. */
 export function enqueueCandidates(queue: CaseQueue, log: NightLog, candidates: readonly CaseCandidate[], now: Date, timeZone = "UTC"): EnqueueSummary {
   const items = queue.list();
@@ -211,6 +218,12 @@ export function enqueueCandidates(queue: CaseQueue, log: NightLog, candidates: r
   let deferred = 0;
   for (const c of candidates) {
     const payload = candidatePayload(c, now, timeZone);
+    if (isParked(items, payload)) {
+      // A case parked in Needs you runs again only when someone restarts it; a newer commit is a new case id.
+      log.write({ caseId: payload.caseId, agent: "Watchman", event: "case.parked", idempotentSkip: true, detail: `${payload.title} is parked in Needs you; restart it to run again` });
+      deduped++;
+      continue;
+    }
     const isKnown = known.has(`${payload.workspaceId}\u0000${payload.caseId}`);
     if (!isKnown && (tonight.get(payload.workspaceId) ?? 0) >= MAX_NEW_CASES_PER_NIGHT) {
       deferred++;

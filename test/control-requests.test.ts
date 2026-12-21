@@ -20,7 +20,7 @@ describe("control requests", () => {
     writeRunNow(paths, "team-a", "repo-2", new Date(2_000));
     expect(existsSync(`${first}.tmp`)).toBe(false);
     const pending = pendingRequests(paths, "team-a");
-    expect(pending.map((p) => p.request?.repo)).toEqual(["repo-1", "repo-2"]);
+    expect(pending.map((p) => (p.request?.type === "run-now" ? p.request.repo : undefined))).toEqual(["repo-1", "repo-2"]);
     expect(pending[0]?.request).toMatchObject({ type: "run-now", workspaceId: "team-a", requestedAt: new Date(1_000).toISOString() });
   });
 

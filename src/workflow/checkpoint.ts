@@ -55,6 +55,60 @@ export function stageOf(id: string | undefined): StageName | undefined {
   return id !== undefined && (STAGES as readonly string[]).includes(id) ? (id as StageName) : undefined;
 }
 
+/** A workflow node's position in the stage order (`input` comes first); undefined for a node that is no stage. */
+function stageIndex(id: string): number | undefined {
+  if (id === "input") {
+    return -1;
+  }
+  const stage = stageOf(id);
+  return stage === undefined ? undefined : STAGES.indexOf(stage);
+}
+
+/**
+ * The checkpoint as it stood just before `stage` ran (`restart-from`): the stages before it stay finished with their
+ * outputs, `stage` runs next, and every later stage runs again. Undefined for Trigger: the case starts over. Throws
+ * when the case never reached `stage` (its inputs would be missing).
+ */
+export function rewindCheckpoint(saved: SavedCheckpoint, stage: StageName): SavedCheckpoint | undefined {
+  const at = STAGES.indexOf(stage);
+  if (at === 0) {
+    return undefined;
+  }
+  const c = saved.checkpoint;
+  if (![...c.completedNodeIds, ...c.nextNodeIds].includes(stage)) {
+    throw new Error(`the case never reached ${stage.charAt(0).toUpperCase()}${stage.slice(1)}, so it can't restart there`);
+  }
+  const keep = (id: string): boolean => {
+    const i = stageIndex(id);
+    return i !== undefined && i < at;
+  };
+  const nodes = c.state["nodes"];
+  const steps = c.state["steps"];
+  const keptSteps = Array.isArray(steps) ? steps.filter((s) => typeof s === "object" && s !== null && !Array.isArray(s) && keep(String(s["nodeId"]))) : [];
+  const supersteps = keptSteps.map((s) => Number((s as Record<string, unknown>)["superstep"] ?? 0));
+  const edgeKept = (e: string): boolean => {
+    const [source = "", target = ""] = e.split("-");
+    return keep(source) && (keep(target) || target === stage);
+  };
+  return {
+    ...saved,
+    checkpoint: {
+      ...c,
+      phase: "after_superstep",
+      superstep: Math.max(0, ...supersteps),
+      completedNodeIds: c.completedNodeIds.filter(keep),
+      scheduledNodeIds: c.scheduledNodeIds.filter(keep),
+      matchedEdgeIds: c.matchedEdgeIds.filter(edgeKept),
+      nextNodeIds: [stage],
+      state: {
+        ...c.state,
+        ...(typeof nodes === "object" && nodes !== null && !Array.isArray(nodes) ? { nodes: Object.fromEntries(Object.entries(nodes).filter(([id]) => keep(id))) } : {}),
+        ...(Array.isArray(steps) ? { steps: keptSteps } : {}),
+      },
+    },
+  };
+}
+
 /** `Resumed case 3f9a2c1d at Verify (stage 6 of 7). Skipped 5 finished stages and 5 finished steps.` */
 export function resumeMessage(caseId: string, checkpoint: AgentWorkflowCheckpoint, finishedSteps: number): string {
   const next = checkpoint.nextNodeIds.map(stageOf).find((s) => s !== undefined) ?? "deliver";

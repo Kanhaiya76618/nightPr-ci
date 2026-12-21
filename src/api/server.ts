@@ -3,7 +3,9 @@ import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { hostLog, type LogLine } from "../log/night-log.js";
-import { CaseIdSchema } from "../schemas/case.js";
+import { z } from "zod";
+import { writeRestartFrom } from "../control/requests.js";
+import { CaseIdSchema, STAGES } from "../schemas/case.js";
 import { packageRoot, type Paths } from "../paths.js";
 import { IdSchema } from "../schemas/config.js";
 import { eventsAfter, getCase, listCases, MAX_PAGE, openReadModel } from "../store/read-model.js";
@@ -111,7 +113,7 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
       streamEvents(req, reply, model(), ws);
     }
   });
-  stopRoute(app, paths, auth);
+  controlRoutes(app, paths, auth, model);
   witnessRoutes(app, paths, caseOf(auth, model));
   outputRoute(app, paths, caseOf(auth, model));
   serveUi(app);
@@ -153,6 +155,43 @@ function stopRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth): void {
     writeFileSync(paths.stopFile, `${new Date().toISOString()} stop requested from the UI for ${ws}\n`);
     hostLog(paths).write({ agent: "api", event: "stop.requested", detail: `stop everything, asked from the UI by a ${ws} token` });
     return reply.code(202).send({ ok: true, stopping: true });
+  });
+}
+
+/** The API's only writes: control requests the crew picks up (stop, restart-from). */
+function controlRoutes(app: FastifyInstance, paths: Paths, auth: ApiAuth, model: () => DatabaseSync): void {
+  stopRoute(app, paths, auth);
+  restartRoute(app, paths, auth, model);
+}
+
+const RestartBodySchema = z.strictObject({ stage: z.enum(STAGES) });
+const RESTARTABLE = new Set(["failed", "needs_person"]);
+
+/**
+ * Restart a failed or Needs-you case from a stage: writes the existing `restart-from` control request, which the
+ * crew's scheduler picks up. The workspace and case come from the path and the token, never the body (the body
+ * names only the stage; any other field is refused).
+ */
+function restartRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth, model: () => DatabaseSync): void {
+  app.post<{ Params: { ws: string; caseId: string } }>("/api/ws/:ws/cases/:caseId/restart", async (req, reply) => {
+    const { ws, caseId } = req.params;
+    const found = IdSchema.safeParse(ws).success && auth.controlsFor?.(req).has(ws) === true && CaseIdSchema.safeParse(caseId).success
+      ? getCase(model(), ws, caseId)
+      : undefined;
+    if (found === undefined) {
+      return reply.code(404).send({ error: "not found" });
+    }
+    const body = RestartBodySchema.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: `name one stage: ${STAGES.join(", ")}` });
+    }
+    if (!RESTARTABLE.has(found.status)) {
+      const why = found.status === "running" ? "is running" : found.status === "done" ? "passed" : "is waiting to run";
+      return reply.code(409).send({ error: `case ${caseId} ${why}; only a failed case or one in Needs you can restart` });
+    }
+    writeRestartFrom(paths, ws, caseId, body.data.stage);
+    hostLog(paths).write({ agent: "api", event: "restart.requested", detail: `restart ${ws}/${caseId} from ${body.data.stage}, asked from the UI` });
+    return reply.code(202).send({ ok: true, requested: true });
   });
 }
 

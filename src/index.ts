@@ -14,7 +14,9 @@ import { loadDotenv } from "./config/secrets.js";
 import { dockerBinary, requireDocker } from "./config/docker.js";
 import { doctorTable, runCommand, runDoctor } from "./live/doctor.js";
 import { prepareLiveSecrets } from "./live/startup.js";
-import { writeRunNow } from "./control/requests.js";
+import { writeRestartFrom, writeRunNow } from "./control/requests.js";
+import { CaseQueue } from "./queue/case-queue.js";
+import { CaseIdSchema, STAGES } from "./schemas/case.js";
 import { Paths, packageRoot } from "./paths.js";
 import { runPlugTest, type PlugTestReport } from "./plugtest/plug-test.js";
 import { dockerPlugOptions, type PlugTestBase } from "./plugtest/docker-phase.js";
@@ -33,6 +35,7 @@ const USAGE = `Usage: nightcrawler <command> [options]
   doctor                    check each live adapter can be reached and print a table
   stop                      ask a running crew to finish the current step and exit
   run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
+  restart-from <ws> <case> <stage>   run a failed or Needs-you case again from a stage (the crew keeps running)
   plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
   plug-test --replay --docker   also kill -9 inside Reproduce while the real DockerSandbox runs
   report <ws> [night]       write the morning report to reports/<ws>/<night>.md
@@ -132,6 +135,34 @@ function stop(flags: Flags): void {
   say("stop requested: workers finish the current step and exit");
 }
 
+/** `restart-from <ws> <case> <stage>`: writes a restart request the running crew's scheduler picks up. */
+function restartFrom(ws: string | undefined, id: string | undefined, stageArg: string | undefined, flags: Flags): void {
+  if (ws === undefined || id === undefined || stageArg === undefined) {
+    throw new Error("usage: nightcrawler restart-from <workspace> <caseId> <stage>");
+  }
+  const { paths, config } = context(flags);
+  if (!config.workspaces.some((w) => w.id === ws)) {
+    throw new Error(`no workspace ${ws} (see nightcrawler.yml)`);
+  }
+  const stage = STAGES.find((s) => s === stageArg.toLowerCase());
+  if (stage === undefined) {
+    throw new Error(`unknown stage ${stageArg}; use one of ${STAGES.join(", ")}`);
+  }
+  mkdirSync(paths.state, { recursive: true });
+  const queue = new CaseQueue({ workspaces: config.workspaces, databasePath: paths.queue });
+  let known: boolean;
+  try {
+    known = CaseIdSchema.safeParse(id).success && queue.itemsFor(ws, id).length > 0;
+  } finally {
+    queue.close();
+  }
+  if (!known) {
+    throw new Error(`no case ${id} in workspace ${ws}`);
+  }
+  writeRestartFrom(paths, ws, id, stage);
+  say(`restart requested: case ${id} runs again from ${stage.charAt(0).toUpperCase()}${stage.slice(1)} when the crew picks up the request`);
+}
+
 function runNow(ws: string | undefined, repo: string | undefined, flags: Flags): void {
   if (ws === undefined || repo === undefined) {
     throw new Error("usage: nightcrawler run-now <workspace> <repo>");
@@ -214,6 +245,9 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "run-now":
       runNow(rest[0], rest[1], flags);
+      return 0;
+    case "restart-from":
+      restartFrom(rest[0], rest[1], rest[2], flags);
       return 0;
     case "plug-test":
       return plugTest(flags);

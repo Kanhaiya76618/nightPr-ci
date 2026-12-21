@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -155,6 +155,29 @@ describe("api server", () => {
     expect(res.headers["content-type"]).toMatch(/^text\/plain/);
     expect(res.body).toContain("Failures: 1");
     expect((await app.inject({ url: "/api/ws/team-b/cases/bbbbbbbbbbbb/output", headers })).statusCode).toBe(404);
+  });
+
+  it("writes a restart request for a failed or Needs-you case of the token's workspace only", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    const db = openReadModel(paths);
+    applyLine(db, line("team-a", "aaaaaaaaaaaa", { event: "case.needs_person", detail: "Ran out of attempts" }));
+    applyLine(db, line("team-a", "cccccccccccc", { event: "stage.started", stage: "reproduce" }));
+    db.close();
+    app = buildApi(paths, envAuth({ NC_API_TOKENS: "tok-a=team-a", NC_PUBLIC_WORKSPACES: "team-b" }));
+    const post = (url: string, body: unknown, token = "tok-a") => app!.inject({ method: "POST", url, headers: { authorization: `Bearer ${token}` }, payload: body as object });
+    const ok = await post("/api/ws/team-a/cases/aaaaaaaaaaaa/restart", { stage: "reproduce" });
+    expect(ok.statusCode).toBe(202);
+    expect(ok.json()).toEqual({ ok: true, requested: true });
+    expect(readdirSync(paths.controlDir("team-a"))).toHaveLength(1);
+    expect((await post("/api/ws/team-a/cases/cccccccccccc/restart", { stage: "reproduce" })).json()).toEqual({ error: "case cccccccccccc is running; only a failed case or one in Needs you can restart" });
+    expect((await post("/api/ws/team-a/cases/cccccccccccc/restart", { stage: "reproduce" })).statusCode).toBe(409);
+    expect((await post("/api/ws/team-b/cases/bbbbbbbbbbbb/restart", { stage: "reproduce" })).statusCode).toBe(404);
+    expect((await post("/api/ws/team-a/cases/bbbbbbbbbbbb/restart", { stage: "reproduce" })).statusCode).toBe(404);
+    expect((await post("/api/ws/team-a/cases/aaaaaaaaaaaa/restart", { stage: "dance" })).statusCode).toBe(400);
+    expect((await post("/api/ws/team-a/cases/aaaaaaaaaaaa/restart", { stage: "reproduce", workspaceId: "team-b" })).statusCode).toBe(400);
+    expect((await post("/api/ws/team-a/cases/aaaaaaaaaaaa/restart", { stage: "reproduce" }, "nope")).statusCode).toBe(404);
+    expect(readdirSync(paths.controlDir("team-a"))).toHaveLength(1);
   });
 
   it("is ready only when the state folder is writable", async () => {

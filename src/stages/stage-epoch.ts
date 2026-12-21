@@ -6,7 +6,7 @@ import {
   type OmegaDurableTaskStepDefinition,
 } from "@future-agi/omega-core";
 import { STAGE_EPOCH_ID } from "../constants.js";
-import type { StageName } from "../schemas/case.js";
+import { STAGES, type StageName } from "../schemas/case.js";
 import { STAGE_AGENT, type CaseContext } from "./context.js";
 
 /** One sub-step of a stage: an `activity` (side effect, journaled, replayed) or a `compute` (re-run). */
@@ -56,7 +56,11 @@ export async function runStageEpoch(
   const { workspaceId, caseId } = ctx.payload;
   const base = stageTaskId(workspaceId, caseId, stage);
   const taskId = options.taskSuffix === undefined ? base : `${base}/${options.taskSuffix}`;
-  const baseEpoch = options.epochId ?? STAGE_EPOCH_ID;
+  const keyEpoch = options.epochId ?? STAGE_EPOCH_ID;
+  const restart = ctx.payload.restart;
+  // A restart from this stage or an earlier one: a fresh epoch family, so every step runs again (keys unchanged).
+  const restarted = restart !== undefined && STAGES.indexOf(stage) >= STAGES.indexOf(restart.fromStage);
+  const baseEpoch = restarted ? `${keyEpoch}@restart-${restart.count}` : keyEpoch;
   const tenancy = { workspaceId };
   const agent = STAGE_AGENT[stage];
   const { epochId, plan, earlier } = await currentGeneration(ctx, taskId, baseEpoch, steps.map((s) => s.id));
@@ -76,7 +80,7 @@ export async function runStageEpoch(
     tenancy,
     takeOverStepIds: plan.startedStepIds,
     steps: steps.map((s) => toDefinition(ctx, stage, s, {
-      key: omegaDurableTaskStepIdempotencyKey({ taskId, epochId: baseEpoch, stepId: s.id, tenancy }),
+      key: omegaDurableTaskStepIdempotencyKey({ taskId, epochId: keyEpoch, stepId: s.id, tenancy }),
       ...(earlier.succeeded.has(s.id) ? { carried: earlier.succeeded.get(s.id) } : {}),
       retried: earlier.failed.has(s.id),
     })),

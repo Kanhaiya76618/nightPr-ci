@@ -66,6 +66,25 @@ describe("nightcrawler CLI", () => {
     expect(await cli("report", "nope", "--root", root, "--config", CONFIG)).toBe(1);
   });
 
+  it("restart-from writes a restart request for a known case and stage, and refuses unknown ones in plain words", async () => {
+    const paths = new Paths(root);
+    mkdirSync(paths.state, { recursive: true });
+    const { CaseQueue } = await import("../src/queue/case-queue.js");
+    const { loadConfig } = await import("../src/config/load.js");
+    const queue = new CaseQueue({ workspaces: loadConfig(CONFIG).workspaces, databasePath: paths.queue });
+    queue.enqueue({ caseId: "0420a10596f5", workspaceId: "petclinic-team", repo: "petclinic-night", kind: "unknown", title: "CI red", night: "2026-12-21" });
+    queue.close();
+    expect(await cli("restart-from", "petclinic-team", "0420a10596f5", "Reproduce", "--root", root, "--config", CONFIG)).toBe(0);
+    const files = readdirSync(paths.controlDir("petclinic-team"));
+    expect(files).toHaveLength(1);
+    expect(out.join("")).toMatch(/restart requested: case 0420a10596f5 runs again from Reproduce/);
+    expect(await cli("restart-from", "petclinic-team", "0420a10596f5", "dance", "--root", root, "--config", CONFIG)).toBe(1);
+    expect(await cli("restart-from", "petclinic-team", "bbbbbbbbbbbb", "reproduce", "--root", root, "--config", CONFIG)).toBe(1);
+    expect(await cli("restart-from", "petclinic-team", "--root", root, "--config", CONFIG)).toBe(1);
+    expect(err.join("")).toMatch(/unknown stage dance[\s\S]*no case bbbbbbbbbbbb in workspace petclinic-team[\s\S]*usage: nightcrawler restart-from/);
+    expect(readdirSync(paths.controlDir("petclinic-team"))).toHaveLength(1);
+  });
+
   it("plug-test without --replay explains that the live test needs GitHub", async () => {
     expect(await cli("plug-test")).toBe(1);
     expect(err.join("")).toMatch(/run: nightcrawler plug-test --replay/);

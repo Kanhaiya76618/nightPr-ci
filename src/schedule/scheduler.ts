@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { errorText, sleep } from "../cli/output.js";
 import { CONTROL_POLL_MS } from "../constants.js";
-import { markRequest, pendingRequests } from "../control/requests.js";
+import { markRequest, pendingRequests, type RestartFromRequest, type RunNowRequest } from "../control/requests.js";
+import { RestartRefused, restartCase } from "../control/restart.js";
 import { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { CaseQueue } from "../queue/case-queue.js";
-import { openReadModel, project } from "../store/read-model.js";
+import { getCase, openReadModel, project } from "../store/read-model.js";
 import { caseFromFixture, fixtureDir, hasFixture, loadFixture } from "../replay/fixture.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { secret } from "../config/secrets.js";
@@ -55,7 +56,7 @@ export async function runScheduler(options: SchedulerOptions): Promise<void> {
   try {
     while (!stopping && !existsSync(paths.stopFile)) {
       for (const ws of config.workspaces) {
-        pollWorkspace(paths, queue, ws);
+        pollWorkspace(paths, queue, ws, () => new Date(), (caseId) => getCase(readModel, ws.id, caseId)?.status);
       }
       if (options.live === true) {
         const tick = await liveTick({ paths, workspaces: config.workspaces, queue, readers, now: new Date(), state: pollState });
@@ -71,38 +72,62 @@ export async function runScheduler(options: SchedulerOptions): Promise<void> {
   }
 }
 
-/** Handle one workspace's pending requests. Exported for tests. */
-export function pollWorkspace(paths: Paths, queue: CaseQueue, ws: WorkspaceConfig, now: () => Date = () => new Date()): void {
+/**
+ * Handle one workspace's pending requests. `statusOf` reads a case's status from the read model (a restart is only
+ * for a failed case or one in Needs you). Exported for tests.
+ */
+export function pollWorkspace(
+  paths: Paths,
+  queue: CaseQueue,
+  ws: WorkspaceConfig,
+  now: () => Date = () => new Date(),
+  statusOf: (caseId: string) => string | undefined = () => undefined,
+): void {
   const log = new NightLog(paths, ws.id);
   for (const pending of pendingRequests(paths, ws.id)) {
     const request = pending.request;
     if (request === undefined) {
       log.write({ agent: "Watchman", event: "control.rejected", detail: pending.error ?? "invalid request" });
       markRequest(pending.file, "rejected");
-      continue;
+    } else if (request.type === "restart-from") {
+      markRequest(pending.file, restart(paths, queue, log, request, statusOf(request.caseId)));
+    } else {
+      markRequest(pending.file, runNow(queue, ws, log, request, pending.file, now));
     }
-    if (!ws.repos.some((r) => r.name === request.repo) || !hasFixture(ws.id, request.repo)) {
-      log.write({ agent: "Watchman", event: "control.rejected", detail: `no repo or recorded case named ${request.repo}` });
-      markRequest(pending.file, "rejected");
-      continue;
-    }
-    try {
-      const payload = caseFromFixture(ws.id, request.repo, loadFixture(fixtureDir(ws.id, request.repo)), now());
-      const { deduped } = queue.enqueue(payload);
-      log.write({
-        caseId: payload.caseId, agent: "Watchman", event: deduped ? "case.deduped" : "case.enqueued",
-        idempotentSkip: deduped, detail: payload.title,
-      });
-      log.narrate({
-        caseId: payload.caseId, agent: "Watchman",
-        what: deduped ? `Case ${payload.caseId} is already queued or done` : `Queued case ${payload.caseId}`,
-        why: "run-now request; the case id is its fingerprint, so a repeat request never queues it twice",
-        source: { type: "file", ref: pending.file },
-      });
-      markRequest(pending.file, "done");
-    } catch (error) {
-      log.write({ agent: "Watchman", event: "control.failed", detail: errorText(error) });
-      markRequest(pending.file, "rejected");
-    }
+  }
+}
+
+function restart(paths: Paths, queue: CaseQueue, log: NightLog, request: RestartFromRequest, status: string | undefined): "done" | "rejected" {
+  try {
+    restartCase({ paths, queue, log, request, status });
+    return "done";
+  } catch (error) {
+    log.write({ caseId: request.caseId, agent: "Watchman", event: error instanceof RestartRefused ? "control.rejected" : "control.failed", detail: errorText(error) });
+    return "rejected";
+  }
+}
+
+function runNow(queue: CaseQueue, ws: WorkspaceConfig, log: NightLog, request: RunNowRequest, file: string, now: () => Date): "done" | "rejected" {
+  if (!ws.repos.some((r) => r.name === request.repo) || !hasFixture(ws.id, request.repo)) {
+    log.write({ agent: "Watchman", event: "control.rejected", detail: `no repo or recorded case named ${request.repo}` });
+    return "rejected";
+  }
+  try {
+    const payload = caseFromFixture(ws.id, request.repo, loadFixture(fixtureDir(ws.id, request.repo)), now());
+    const { deduped } = queue.enqueue(payload);
+    log.write({
+      caseId: payload.caseId, agent: "Watchman", event: deduped ? "case.deduped" : "case.enqueued",
+      idempotentSkip: deduped, detail: payload.title,
+    });
+    log.narrate({
+      caseId: payload.caseId, agent: "Watchman",
+      what: deduped ? `Case ${payload.caseId} is already queued or done` : `Queued case ${payload.caseId}`,
+      why: "run-now request; the case id is its fingerprint, so a repeat request never queues it twice",
+      source: { type: "file", ref: file },
+    });
+    return "done";
+  } catch (error) {
+    log.write({ agent: "Watchman", event: "control.failed", detail: errorText(error) });
+    return "rejected";
   }
 }

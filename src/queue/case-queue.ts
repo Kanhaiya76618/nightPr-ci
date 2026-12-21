@@ -54,7 +54,7 @@ export class CaseQueue {
     const valid = CasePayloadSchema.parse(payload);
     return this.queue.enqueue({
       tenantId: valid.workspaceId,
-      idempotencyKey: valid.caseId,
+      idempotencyKey: queueKey(valid),
       kind: CASE_KIND,
       priority,
       maxAttempts: CASE_MAX_ATTEMPTS,
@@ -104,10 +104,16 @@ export class CaseQueue {
     return this.activeLeases()
       .filter((item) => workerIds.includes(holder.get(item.id) ?? ""))
       .map((item) => ({
-        caseId: item.idempotencyKey,
+        caseId: caseIdOf(item),
         workspaceId: item.tenantId ?? "",
         expiresAt: item.leaseExpiresAt ?? 0,
       }));
+  }
+
+  /** Every queue item of one case in one workspace (the first run and each restart), oldest first. */
+  itemsFor(workspaceId: string, caseId: string): readonly WorkQueueItem[] {
+    this.queue.refresh();
+    return this.list().filter((item) => item.tenantId === workspaceId && caseIdOf(item) === caseId).sort((a, b) => a.enqueueAt - b.enqueueAt);
   }
 
   list(state?: WorkQueueItem["state"]): readonly WorkQueueItem[] {
@@ -156,6 +162,19 @@ export class CaseQueue {
     this.queue.defer(leased.leaseId, "workspace at its concurrency cap", { retryInMs: 1_000 });
     return false;
   }
+}
+
+/**
+ * The queue key of a case: its id, and for a restart `<id>#restart-<n>`, so a restart is a new item with its own
+ * attempt count even when the case's first item is `done` (a done item keeps its key forever).
+ */
+export function queueKey(payload: CasePayload): string {
+  return payload.restart === undefined ? payload.caseId : `${payload.caseId}#restart-${payload.restart.count}`;
+}
+
+export function caseIdOf(item: WorkQueueItem): string {
+  const id = (item.payload as { caseId?: unknown }).caseId;
+  return typeof id === "string" ? id : item.idempotencyKey;
 }
 
 function toCaseLease(leased: LeasedWork): CaseLease {

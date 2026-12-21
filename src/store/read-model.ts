@@ -128,6 +128,23 @@ function applyCaseEnd(db: DatabaseSync, line: LogLine, set: (sql: string) => voi
       AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
   } else if (line.event === "case.failed") {
     set("status = 'failed'");
+  } else if (line.event === "case.restarted") {
+    applyRestart(db, line);
+    set("status = 'pending'");
+  }
+}
+
+/** A restart: out of Needs you, and the chosen stage and every later one wait to run again. */
+function applyRestart(db: DatabaseSync, line: LogLine): void {
+  const from = STAGES.indexOf(line.stage as (typeof STAGES)[number]);
+  const again = from < 0 ? [] : STAGES.slice(from);
+  for (const stage of again) {
+    db.prepare("UPDATE stages SET status = 'pending', why = '' WHERE workspace_id = ? AND case_id = ? AND stage = ?").run(line.ws, line.caseId, stage);
+  }
+  const old = db.prepare("SELECT meta FROM case_meta WHERE workspace_id = ? AND case_id = ?").get(line.ws, line.caseId) as { meta: string } | undefined;
+  if (old !== undefined) {
+    const rest = Object.fromEntries(Object.entries(parseMeta(old.meta) ?? {}).filter(([k]) => k !== "needsYou"));
+    db.prepare("UPDATE case_meta SET meta = ? WHERE workspace_id = ? AND case_id = ?").run(JSON.stringify(rest), line.ws, line.caseId);
   }
 }
 

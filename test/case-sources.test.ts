@@ -89,6 +89,24 @@ describe("dedup by fingerprint", () => {
     expect(enqueueCandidates(q, new NightLog(paths, "team-b"), b, NOW).enqueued).toBe(2);
   });
 
+  it("never re-opens a case parked in Needs you, but opens a new case when CI is red on a newer commit", () => {
+    const paths = new Paths(mkdtempSync(path.join(tmpdir(), "nc-src-")));
+    const q = queue();
+    const log = new NightLog(paths, "team-a");
+    const red = (sha: string): CaseCandidate => ({
+      workspaceId: "team-a", repo: "pet", kind: "unknown", title: "CI red on night-integration: build", priority: "high",
+      signature: { summary: `ci:night-integration:${sha}:build` }, target: { ref: "night-integration", sha },
+    });
+    enqueueCandidates(q, log, [red("a".repeat(40))], NOW);
+    const lease = q.leaseNext("w1");
+    q.fail(lease?.leaseId ?? "", "Ran out of attempts (3 of 3). Last error: boom", false);
+    expect(enqueueCandidates(q, log, [red("a".repeat(40))], NOW)).toEqual({ enqueued: 0, deduped: 1, deferred: 0 });
+    expect(q.list("queued")).toHaveLength(0);
+    expect(readLog(paths, "team-a").some((l) => l.event === "case.parked")).toBe(true);
+    expect(enqueueCandidates(q, log, [red("b".repeat(40))], NOW)).toEqual({ enqueued: 1, deduped: 0, deferred: 0 });
+    expect(q.list("queued").map((i) => (i.payload as { target?: { sha?: string } }).target?.sha)).toEqual(["b".repeat(40)]);
+  });
+
   it("caps a workspace at 50 new cases a night and counts the rest", () => {
     const paths = new Paths(mkdtempSync(path.join(tmpdir(), "nc-src-")));
     const many: CaseCandidate[] = Array.from({ length: 52 }, (_, i) => ({
