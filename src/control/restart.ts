@@ -7,7 +7,7 @@ import { CasePayloadSchema, type CasePayload } from "../schemas/case.js";
 import { loadCheckpoint, rewindCheckpoint, saveCheckpoint } from "../workflow/checkpoint.js";
 import type { RestartFromRequest } from "./requests.js";
 
-/** A restart the crew refuses (the case is running, passed, unknown, or never reached the stage). */
+/** A restart the crew refuses (the case is queued, running, unknown, or never reached the stage). */
 export class RestartRefused extends Error {
   constructor(message: string) {
     super(message);
@@ -16,20 +16,28 @@ export class RestartRefused extends Error {
 }
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
-const RESTARTABLE = new Set(["failed", "needs_person"]);
+export const RESTART_RULE = "only a case that is not queued or running can restart";
 
-/** Why this case can't restart now, or undefined when it can (failed, or waiting in Needs you). */
+/**
+ * Why this case can't restart now, or undefined when it can: failed, waiting in Needs you, or finished (a finished
+ * case may have ended on a wrong diagnosis, so a person can run it again).
+ */
 function refusal(caseId: string, latest: WorkQueueItem, status: string | undefined): string | undefined {
   if (latest.state === "leased" || status === "running") {
-    return `case ${caseId} is running; only a failed case or one in Needs you can restart`;
+    return `case ${caseId} is running; ${RESTART_RULE}`;
   }
   if (latest.state === "queued") {
     return `case ${caseId} is already waiting to run again`;
   }
-  if (latest.state === "done" && !RESTARTABLE.has(status ?? "")) {
-    return `case ${caseId} passed; only a failed case or one in Needs you can restart`;
-  }
   return undefined;
+}
+
+/** How the case ended before this restart, for the case.restarted line (read model first, else the queue). */
+function previousOutcome(latest: WorkQueueItem, status: string | undefined): string {
+  if (status !== undefined && status !== "pending") {
+    return status;
+  }
+  return latest.state === "done" ? "done" : latest.state;
 }
 
 export interface RestartInput {
@@ -42,7 +50,7 @@ export interface RestartInput {
 }
 
 /**
- * Restart a failed or Needs-you case from a stage: rewind its checkpoint to just before that stage, journal
+ * Restart a failed, Needs-you or finished case from a stage: rewind its checkpoint to just before that stage, journal
  * `case.restarted`, and queue it again as a new item (attempts start at 0). The stage and every later one run in a
  * fresh epoch: failed and earlier-succeeded steps run again, side-effect steps keep their idempotency keys and check
  * before they act, so nothing is done twice. Throws RestartRefused, changing nothing, when it can't.
@@ -80,11 +88,12 @@ export function restartCase(input: RestartInput): CasePayload {
   // The same one-entry-per-case check as the Watchman's: only a parked or done case reopens.
   const queued = queue.enqueue(payload, "high", "restart");
   if (queued.deduped) {
-    throw new RestartRefused(`case ${caseId} is already ${queued.status}; only a failed case or one in Needs you can restart`);
+    throw new RestartRefused(`case ${caseId} is already ${queued.status}; ${RESTART_RULE}`);
   }
   log.write({
     caseId, agent: "Watchman", stage, event: "case.restarted",
-    detail: `restart ${payload.restart?.count ?? 1} from ${title(stage)}: this stage and every later one run again, attempts start over`,
+    detail: `restart ${payload.restart?.count ?? 1} from ${title(stage)} (previous outcome: ${previousOutcome(latest, input.status)}): `
+      + "this stage and every later one run again, attempts start over",
   });
   return payload;
 }

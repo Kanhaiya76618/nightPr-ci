@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { hostLog, type LogLine } from "../log/night-log.js";
 import { z } from "zod";
 import { writeRestartFrom } from "../control/requests.js";
+import { RESTART_RULE } from "../control/restart.js";
 import { CaseIdSchema, STAGES } from "../schemas/case.js";
 import { packageRoot, type Paths } from "../paths.js";
 import { IdSchema } from "../schemas/config.js";
@@ -165,10 +166,10 @@ function controlRoutes(app: FastifyInstance, paths: Paths, auth: ApiAuth, model:
 }
 
 const RestartBodySchema = z.strictObject({ stage: z.enum(STAGES) });
-const RESTARTABLE = new Set(["failed", "needs_person"]);
+const RESTARTABLE = new Set(["failed", "needs_person", "done"]);
 
 /**
- * Restart a failed or Needs-you case from a stage: writes the existing `restart-from` control request, which the
+ * Restart a failed, Needs-you or finished case from a stage (never a queued or running one): writes the existing `restart-from` control request, which the
  * crew's scheduler picks up. The workspace and case come from the path and the token, never the body (the body
  * names only the stage; any other field is refused).
  */
@@ -186,8 +187,8 @@ function restartRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth, model: 
       return reply.code(400).send({ error: `name one stage: ${STAGES.join(", ")}` });
     }
     if (!RESTARTABLE.has(found.status)) {
-      const why = found.status === "running" ? "is running" : found.status === "done" ? "passed" : "is waiting to run";
-      return reply.code(409).send({ error: `case ${caseId} ${why}; only a failed case or one in Needs you can restart` });
+      const why = found.status === "running" ? "is running" : "is waiting to run";
+      return reply.code(409).send({ error: `case ${caseId} ${why}; ${RESTART_RULE}` });
     }
     writeRestartFrom(paths, ws, caseId, body.data.stage);
     hostLog(paths).write({ agent: "api", event: "restart.requested", detail: `restart ${ws}/${caseId} from ${body.data.stage}, asked from the UI` });

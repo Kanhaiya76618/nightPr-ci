@@ -17,7 +17,7 @@ export const RunNowRequestSchema = z.strictObject({
 });
 export type RunNowRequest = z.infer<typeof RunNowRequestSchema>;
 
-/** Run a failed or Needs-you case again from a stage (`nightcrawler restart-from`, or the case page). */
+/** Run a failed, Needs-you or finished case again from a stage (`nightcrawler restart-from`, or the case page). */
 export const RestartFromRequestSchema = z.strictObject({
   type: z.literal("restart-from"),
   workspaceId: IdSchema,

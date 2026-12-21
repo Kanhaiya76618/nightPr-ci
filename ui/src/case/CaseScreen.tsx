@@ -73,7 +73,7 @@ function MetaLine({ c, lines, now }: { readonly c: CaseDetail; readonly lines: r
   return <p className="case-meta">{parts.map((p, i) => <span key={i}>{i === 0 ? null : <span className="sep" aria-hidden="true"> · </span>}{p}</span>)}</p>;
 }
 
-/** "Restart from stage": for a failed or Needs-you case, any stage it reached; asks first, then writes the request. */
+/** "Restart from stage": for a failed, Needs-you or finished case, any stage it reached; asks first, then writes the request. */
 function RestartMenu({ ws, c }: { readonly ws: string; readonly c: CaseDetail }) {
   const [said, setSaid] = useState<string>();
   const allowed = canRestart(c.status);
@@ -89,7 +89,7 @@ function RestartMenu({ ws, c }: { readonly ws: string; readonly c: CaseDetail })
       <div className="menu-list">
         <p className="muted">{allowed
           ? "The stage you pick and every later one run again. Steps that change GitHub check first, so nothing is done twice."
-          : "Only a failed case or one in Needs you can restart."}</p>
+          : "A queued or running case can't restart; wait until it ends."}</p>
         <ul>{c.stages.map((s) => (
           <li key={s.stage}><button type="button" className="btn btn-quiet" disabled={!allowed || s.status === "pending"} onClick={() => restart(s.stage)}>{titleCase(s.stage)}</button></li>
         ))}</ul>

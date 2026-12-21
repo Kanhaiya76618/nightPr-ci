@@ -2,8 +2,8 @@ import { getToken } from "./token.js";
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
-/** Only a failed case, or one waiting in Needs you, can restart. */
-export const canRestart = (status: string): boolean => status === "failed" || status === "needs_person";
+/** A case that is not queued or running can restart: failed, waiting in Needs you, or finished. */
+export const canRestart = (status: string): boolean => status === "failed" || status === "needs_person" || status === "done";
 
 export const restartQuestion = (stage: string): string => `Restart this case from ${title(stage)}?`;
 

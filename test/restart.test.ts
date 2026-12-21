@@ -90,7 +90,31 @@ describe("the scheduler restarts a case", () => {
     expect(queue.leaseNext("h-w1")?.payload.restart).toEqual({ fromStage: "reproduce", count: 1 });
   });
 
-  it("refuses a running case, a case that passed, and another workspace's case", () => {
+  it("re-queues a finished case (it passed, or ended report-only): case.restarted names the previous outcome", () => {
+    const { paths, queue, payload } = setup();
+    queue.enqueue(payload);
+    queue.complete(queue.leaseNext("h-w1")?.leaseId ?? "", { ok: true });
+    saveCheckpoint(paths.checkpoint(WS, payload.caseId), checkpointAfterScreen(payload));
+    writeRestartFrom(paths, WS, payload.caseId, "reproduce");
+    pollWorkspace(paths, queue, ws, () => new Date(), () => "done");
+    expect(done(paths, WS)).toEqual([".json.done"]);
+    expect(queue.itemsFor(WS, payload.caseId).find((i) => i.state === "queued"))
+      .toMatchObject({ attempts: 0, payload: { restart: { fromStage: "reproduce", count: 1 } } });
+    expect(readLog(paths, WS).find((l) => l.event === "case.restarted")?.detail).toMatch(/previous outcome: done/);
+    expect(loadCheckpoint(paths.checkpoint(WS, payload.caseId))?.checkpoint.nextNodeIds).toEqual(["reproduce"]);
+  });
+
+  it("refuses a queued case twice over: a second restart while the first is waiting", () => {
+    const { paths, queue, payload } = setup();
+    queue.enqueue(payload);
+    writeRestartFrom(paths, WS, payload.caseId, "reproduce");
+    pollWorkspace(paths, queue, ws, () => new Date(), () => "pending");
+    expect(done(paths, WS)).toEqual([".json.rejected"]);
+    expect(readLog(paths, WS).find((l) => l.event === "control.rejected")?.detail).toMatch(/already waiting to run/);
+    expect(queue.itemsFor(WS, payload.caseId)).toHaveLength(1);
+  });
+
+  it("refuses a running case and another workspace's case", () => {
     const { paths, queue, payload } = setup();
     queue.enqueue(payload);
     queue.leaseNext("h-w1");
@@ -132,6 +156,29 @@ describe("rewinding a checkpoint", () => {
 });
 
 describe("a restarted case does no side effect twice", () => {
+  it("restarts a completed case from Reproduce through the queue: the PR, push, comment and label stay once", async () => {
+    const { paths, queue, payload } = setup();
+    const deps = async () => {
+      const journal = await SqliteOmegaDurableTaskJournalStore.open(paths.journal);
+      journals.push(journal);
+      const github = new ReplayGithub({ file: paths.replayGithub(WS), workspaceId: WS, latencyMs: 0 });
+      return { paths, journal, github, log: new NightLog(paths, WS), fixture: loadFixture(fixtureDir(WS, REPO)) };
+    };
+    queue.enqueue(payload);
+    const first = queue.leaseNext("h-w1");
+    expect((await runCase(first?.payload ?? payload, await deps())).status).toBe("succeeded");
+    queue.complete(first?.leaseId ?? "", { ok: true });
+    writeRestartFrom(paths, WS, payload.caseId, "reproduce");
+    pollWorkspace(paths, queue, ws, () => new Date(), () => "done");
+    const again = queue.leaseNext("h-w1");
+    expect(again?.payload.restart).toEqual({ fromStage: "reproduce", count: 1 });
+    expect((await runCase(again?.payload ?? payload, await deps())).status).toBe("succeeded");
+    expect(duplicateEffects(readEffects(paths.replayGithub(WS)))).toEqual([]);
+    const started = readLog(paths, WS).filter((l) => l.event === "stage.started").map((l) => l.stage);
+    expect(started.filter((s) => s === "screen")).toHaveLength(1);
+    expect(started.filter((s) => s === "reproduce")).toHaveLength(2);
+  });
+
   it("restarts a finished case from Verify: Verify and Deliver run again, each GitHub effect stays once", async () => {
     const { paths, payload } = setup();
     const deps = async () => {

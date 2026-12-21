@@ -35,7 +35,7 @@ const USAGE = `Usage: nightcrawler <command> [options]
   doctor                    check each live adapter can be reached and print a table
   stop                      ask a running crew to finish the current step and exit
   run-now <ws> <repo>       queue the recorded case for a workspace's repo (M1: replays/<ws>/<repo>)
-  restart-from <ws> <case> <stage>   run a failed or Needs-you case again from a stage (the crew keeps running)
+  restart-from <ws> <case> <stage>   run a case that is not queued or running again from a stage
   plug-test --replay        kill -9 mid-stage, restart, and count duplicates (no API keys, no Docker)
   plug-test --replay --docker   also kill -9 inside Reproduce while the real DockerSandbox runs
   report <ws> [night]       write the morning report to reports/<ws>/<night>.md

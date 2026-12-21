@@ -11,8 +11,8 @@ afterEach(() => {
 });
 
 describe("Restart from stage", () => {
-  it("is offered only for a failed case or one in Needs you", () => {
-    expect(["failed", "needs_person", "running", "done", "pending"].map(canRestart)).toEqual([true, true, false, false, false]);
+  it("is offered for a failed, Needs-you or finished case, never a queued or running one", () => {
+    expect(["failed", "needs_person", "done", "running", "pending"].map(canRestart)).toEqual([true, true, true, false, false]);
   });
 
   it("asks first and sends nothing on no", async () => {
