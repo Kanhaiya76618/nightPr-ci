@@ -2,7 +2,8 @@ import type { JsonObject, JsonValue } from "@future-agi/omega-core";
 import { guardCheck } from "../guard/audit.js";
 import { checkScreenedFirst, type Violation } from "../guard/rules.js";
 import type { NarrationSource } from "../log/night-log.js";
-import type { StageName, StageStatus } from "../schemas/case.js";
+import { effectiveKind } from "../investigate/effective-kind.js";
+import { DiagnosisSchema, type CaseKind, type StageName, type StageStatus } from "../schemas/case.js";
 import type { Verdict } from "../sentinel/verdict.js";
 import { STAGE_AGENT, type CaseContext } from "./context.js";
 import type { StageEpoch } from "./stage-epoch.js";
@@ -42,6 +43,28 @@ export function verdictOf(args: StageArgs): Verdict | undefined {
 
 export function quarantined(args: StageArgs): boolean {
   return verdictOf(args) === "quarantine";
+}
+
+/** The Detective's classification in a stage's `diagnosis` argument, when it is a valid Diagnosis. */
+function classificationOf(args: StageArgs): string | undefined {
+  const raw = optString(args["diagnosis"]);
+  if (raw === undefined) {
+    return undefined;
+  }
+  try {
+    const parsed = DiagnosisSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data.classification : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The case's effective kind in a stage after Investigate: Investigate's `kind` (else the diagnosis's classification)
+ * for a case opened as `unknown`; the opening kind otherwise, and always for a quarantined case.
+ */
+export function kindOf(ctx: CaseContext, args: StageArgs): CaseKind {
+  return effectiveKind(ctx.payload.kind, optString(args["kind"]) ?? classificationOf(args), quarantined(args));
 }
 
 /**

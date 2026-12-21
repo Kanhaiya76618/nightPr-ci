@@ -6,7 +6,7 @@ import { DEFAULT_MAX_DIFF_LINES } from "../guard/rules.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
 import type { CaseContext } from "./context.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
+import { kindOf, narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
 
 export { change, investigate } from "./fix-stages.js";
 export { currentFailingOutput, reproduce, screen, trigger } from "./early-stages.js";
@@ -30,7 +30,7 @@ export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonOb
   const merge = prNumber > 0 && promotion === "promote" && args["cloudGatePassed"] === true;
   const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber, args, merge) : reviewSteps(ctx, args);
   const epoch = await runStageEpoch(ctx, "deliver", [...steps, { id: "report-entry", kind: "compute", run: () => ({ prNumber, promotion }) }]);
-  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args, ctx.payload.kind) : deliverWhy(args, prNumber, merge);
+  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args, ctx.payload.kind) : deliverWhy(args, prNumber, merge, kindOf(ctx, args));
   narrate(ctx, "deliver", "Case written to the morning report", why, "report-entry");
   return output("deliver", merge || prNumber === 0 ? "done" : "needs_person", why, epoch, { prNumber, merged: merge });
 }
@@ -61,7 +61,7 @@ function reviewWhy(args: StageArgs, kind: string): string {
   return `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`;
 }
 
-function deliverWhy(args: StageArgs, prNumber: number, merged: boolean): string {
+function deliverWhy(args: StageArgs, prNumber: number, merged: boolean, kind: string): string {
   if (verdictOf(args) === "quarantine") {
     return "quarantined by Screen: nothing from it ran (Security section, Needs you)";
   }
@@ -72,7 +72,7 @@ function deliverWhy(args: StageArgs, prNumber: number, merged: boolean): string 
     return "infra_error: the tests could not run (Needs you)";
   }
   if (prNumber === 0) {
-    return "report-only case";
+    return `report-only case (kind ${kind})`;
   }
   return merged
     ? `PR #${prNumber} merged into ${INTEGRATION_BRANCH}; waiting for a person to review`

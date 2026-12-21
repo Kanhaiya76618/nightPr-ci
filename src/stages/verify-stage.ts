@@ -12,7 +12,7 @@ import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
 import { currentFailingOutput } from "./early-stages.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { auditDiffRecheck, narrate, optString, output, requireScreened, sandboxTakeover, verdictOf, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, kindOf, narrate, optString, output, requireScreened, sandboxTakeover, verdictOf, type StageArgs } from "./stage-util.js";
 import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
 
 interface Attempt {
@@ -166,7 +166,7 @@ function feedbackOf(gates: readonly GateResult[], failingTests: string): string 
 /** Attempt n > 1: Tirion gets the failing evidence once more, on the same branch; the guard re-checks the diff. */
 async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: string): Promise<ChangeSet | undefined> {
   const task = buildFixTask({
-    title: ctx.payload.title, kind: ctx.payload.kind, why: "see the verification evidence", evidence: [],
+    title: ctx.payload.title, kind: kindOf(ctx, args), why: "see the verification evidence", evidence: [],
     failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback,
   });
   const epoch = await runStageEpoch(ctx, "verify", [

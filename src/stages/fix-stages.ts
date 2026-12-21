@@ -10,10 +10,10 @@ import type { CaseContext } from "./context.js";
 import { currentFailingOutput } from "./early-stages.js";
 import { huntPr } from "./hunt-stage.js";
 import { runStageEpoch } from "./stage-epoch.js";
-import { auditDiffRecheck, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, kindOf, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
+import { effectiveKind, isReportOnly, KIND_CHANGED_EVENT, kindChange } from "../investigate/effective-kind.js";
+import { CASE_META_EVENT, metaDetail } from "../store/case-meta.js";
 
-/** Case kinds that never get a code change (docs/architecture.md §5). */
-const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error", "pr_review", "repo_hunt", "security_alert", "unknown"]);
 /** Case kinds the Hunter works on (proof tests) instead of a fix. */
 export const HUNT_KINDS: ReadonlySet<CaseKind> = new Set(["pr_review", "repo_hunt"]);
 
@@ -106,9 +106,10 @@ export async function investigate(ctx: CaseContext, args: StageArgs): Promise<Js
   const diagnosis = await diagnose(ctx, optString(args["diagnosis"]));
   narrate(ctx, "investigate", `Classified as ${diagnosis.classification}`, diagnosis.why,
     { type: "log", ref: "reproduce/test-run-1", ...(diagnosis.evidence[0] === undefined ? {} : { excerpt: diagnosis.evidence[0] }) });
+  const kind = await settleKind(ctx, diagnosis, quarantined(args));
   const range = ctx.ports.bisect;
   if (range === undefined || range.commits.length === 0) {
-    return output("investigate", "done", `${diagnosis.why} (no green baseline: bisect skipped)`, undefined, { diagnosis: JSON.stringify(diagnosis), culpritSha: "" });
+    return output("investigate", "done", `${diagnosis.why} (no green baseline: bisect skipped)`, undefined, { diagnosis: JSON.stringify(diagnosis), culpritSha: "", kind });
   }
   const result = await nightBisect(ctx, range, ctx.ports.probe);
   const culprit = result.culprit;
@@ -122,7 +123,32 @@ export async function investigate(ctx: CaseContext, args: StageArgs): Promise<Js
     diagnosis: JSON.stringify(diagnosis),
     culpritSha: culprit?.sha ?? "",
     probes: result.probes.length,
+    kind,
   });
+}
+
+/**
+ * The effective kind after the Detective. When it differs from the opening kind (a case opened as `unknown`), the
+ * change is journaled once, in a journaled activity (replayed, not written again, on resume): a `case.kind_changed`
+ * line for the report and a `case.meta` line for the case page.
+ */
+async function settleKind(ctx: CaseContext, diagnosis: Diagnosis, isQuarantined: boolean): Promise<CaseKind> {
+  const opening = ctx.payload.kind;
+  const kind = effectiveKind(opening, diagnosis.classification, isQuarantined);
+  if (kind === opening) {
+    return kind;
+  }
+  const { caseId } = ctx.payload;
+  await runStageEpoch(ctx, "investigate", [{
+    id: "kind-change",
+    kind: "activity",
+    run: () => {
+      ctx.log.write({ caseId, agent: "Detective", stage: "investigate", event: KIND_CHANGED_EVENT, detail: kindChange(opening, kind) });
+      ctx.log.write({ caseId, agent: "Detective", stage: "investigate", event: CASE_META_EVENT, detail: metaDetail({ kind: opening, classifiedAs: kind }) });
+      return { from: opening, to: kind };
+    },
+  }], { taskSuffix: "kind" });
+  return kind;
 }
 
 /**
@@ -136,7 +162,9 @@ export async function change(ctx: CaseContext, args: StageArgs): Promise<JsonObj
 
 async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const none = { headSha: "", diffLines: 0, findings: "" };
-  if (quarantined(args) || REPORT_ONLY.has(ctx.payload.kind) || args["outcome"] === "flaky") {
+  // Quarantine first: no Detective answer turns a quarantined case into a fixable one.
+  const kind = kindOf(ctx, args);
+  if (quarantined(args) || isReportOnly(kind) || args["outcome"] === "flaky") {
     return output("change", "skipped", "not needed for this case", undefined, none);
   }
   await requireScreened(ctx, "change", args, "run_tirion");
@@ -144,7 +172,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const culprit = ctx.ports.bisect?.commits.find((c) => c.sha === optString(args["culpritSha"]));
   const lessons = await recallFor(ctx, `${diagnosis.why} ${(culprit?.files ?? []).join(" ")}`);
   const task = buildFixTask({
-    title: ctx.payload.title, kind: ctx.payload.kind, why: diagnosis.why, evidence: diagnosis.evidence,
+    title: ctx.payload.title, kind, why: diagnosis.why, evidence: diagnosis.evidence,
     failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons),
   });
   const epoch = await runStageEpoch(ctx, "change", [

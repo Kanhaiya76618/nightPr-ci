@@ -17,6 +17,8 @@ export const CaseMetaSchema = z.object({
   /** `owner/name` on GitHub. */
   github: z.string().optional(),
   kind: z.string().optional(),
+  /** The Detective's classification, when it changed the kind of a case opened as `unknown`. */
+  classifiedAs: z.string().optional(),
   ref: z.string().optional(),
   sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   subject: z.string().max(300).optional(),

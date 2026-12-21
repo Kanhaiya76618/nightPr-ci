@@ -1,3 +1,4 @@
+import { KIND_CHANGED_EVENT } from "../investigate/effective-kind.js";
 import type { LogLine } from "../log/night-log.js";
 
 /**
@@ -14,6 +15,8 @@ export interface CaseSummary {
   readonly prNumber?: number;
   readonly culprit?: string;
   readonly securityWhy?: string;
+  /** `kind: unknown -> test_failure (from the Detective)`, when the Detective settled the kind. */
+  readonly kindChange?: string;
   readonly resumes: readonly string[];
 }
 
@@ -61,9 +64,11 @@ export function summarizeCases(lines: readonly LogLine[]): CaseSummary[] {
     const bisect = mine.find((l) => l.event === "narrate" && l.what?.startsWith("Night Bisect: first bad commit") === true);
     const screen = mine.find((l) => l.event === "narrate" && l.stage === "screen");
     const pr = mine.map((l) => prNumberOf(l.what ?? "") ?? prNumberOf(l.why ?? "")).find((n) => n !== undefined);
+    const kindChange = mine.findLast((l) => l.event === KIND_CHANGED_EVENT)?.detail;
     return {
       caseId,
-      title,
+      title: kindChange === undefined ? title : `${title} (${kindChange})`,
+      ...(kindChange === undefined ? {} : { kindChange }),
       outcome,
       why,
       ...(pr === undefined ? {} : { prNumber: pr }),

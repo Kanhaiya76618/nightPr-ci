@@ -58,6 +58,9 @@ function MetaLine({ c, lines, now }: { readonly c: CaseDetail; readonly lines: r
     const short = c.sha.slice(0, 7);
     parts.push(<>{repoUrl === undefined ? short : <a href={`${repoUrl}/commit/${c.sha}`}>{short}</a>}{c.subject === undefined ? null : ` ${c.subject}`}</>);
   }
+  if (c.classifiedAs !== undefined && c.classifiedAs !== c.kind) {
+    parts.push(`kind: ${c.kind ?? "unknown"} → ${c.classifiedAs} (from the Detective)`);
+  }
   if (c.ciRunId !== undefined) {
     const label = `from CI run #${c.ciRunId} ↗`;
     parts.push(c.ciRunUrl?.startsWith(GITHUB) === true ? <a href={c.ciRunUrl} target="_blank" rel="noreferrer">{label}</a> : label);

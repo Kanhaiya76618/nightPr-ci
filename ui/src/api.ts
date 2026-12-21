@@ -24,6 +24,8 @@ export interface CaseRow {
   /** From the case's `case.meta` lines (absent until a worker leased the case). */
   readonly repo?: string;
   readonly kind?: string;
+  /** The Detective's classification, when it settled the kind of a case opened as `unknown`. */
+  readonly classifiedAs?: string;
   /** `owner/name` on GitHub. */
   readonly github?: string;
   readonly ref?: string;
