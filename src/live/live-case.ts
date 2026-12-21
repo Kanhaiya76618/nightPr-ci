@@ -7,7 +7,7 @@ import { DEFAULT_FORBIDDEN_PATHS, DEFAULT_MAX_DIFF_LINES, type GuardPolicy } fro
 import type { NightLog } from "../log/night-log.js";
 import { openLessonStore, recallLessons } from "../memory/lessons.js";
 import type { Paths } from "../paths.js";
-import { createPrefetchSandbox, createTestSandbox, type SandboxSpec } from "../reproduce/reproducer.js";
+import { createPrefetchCheckSandbox, createPrefetchSandbox, createTestSandbox, type SandboxSpec } from "../reproduce/reproducer.js";
 import type { CasePayload } from "../schemas/case.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { mirrorReachability, runGitleaks } from "../sentinel/adapters.js";
@@ -44,6 +44,8 @@ export interface LiveAdapters {
   readonly sandbox: (spec: SandboxSpec, worktree: string, mavenCache?: string) => Pick<Sandbox, "run">;
   /** The dependency prefetch container (network on, no secrets, a scratch copy of the poms, never the worktree). */
   readonly prefetchSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+  /** The prefetch's offline check container (network none, the cache read-only, the same scratch copy). */
+  readonly prefetchCheckSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
   readonly tirion: (options: FixerRunOptions) => Promise<FixerRun>;
   readonly gitleaks: (mirror: string, baseSha: string, headSha: string) => Promise<readonly LeakFinding[]>;
   readonly sonarMcp: SonarMcpRunner;
@@ -74,6 +76,7 @@ export function realAdapters(env: Env = process.env): LiveAdapters {
     remoteUrl: (repo) => `https://github.com/${repo}.git`,
     sandbox: (spec, worktree, mavenCache) => createTestSandbox(spec, worktree, requireDocker(binary), mavenCache),
     prefetchSandbox: (spec, scratch, cacheDir) => createPrefetchSandbox(spec, scratch, cacheDir, requireDocker(binary)),
+    prefetchCheckSandbox: (spec, scratch, cacheDir) => createPrefetchCheckSandbox(spec, scratch, cacheDir, requireDocker(binary)),
     dockerBinary: binary,
     tirion: runTirion,
     gitleaks: (mirror, base, head) => runGitleaks(mirror, base, head),
@@ -218,6 +221,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     sandboxSpec: ready.sandboxSpec, testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion,
     ...(adapters.docker === undefined ? {} : { docker: adapters.docker }),
     ...(adapters.prefetchSandbox === undefined ? {} : { prefetchSandbox: adapters.prefetchSandbox }),
+    ...(adapters.prefetchCheckSandbox === undefined ? {} : { prefetchCheckSandbox: adapters.prefetchCheckSandbox }),
     mavenCacheRoot: paths.mavenCache(ws.id, repo.name), mavenScratchRoot: paths.mavenScratch(ws.id, repo.name),
     tirionOptions: tirionOptionsOf(paths, ws, adapters),
     ...sonarOf(repo, sonarToken, adapters),

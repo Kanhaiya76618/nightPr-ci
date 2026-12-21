@@ -51,7 +51,7 @@ export function quarantined(args: StageArgs): boolean {
 export function sandboxTakeover(ctx: CaseContext, stage: StageName): (stepIds: readonly string[]) => Promise<void> {
   return async (stepIds) => {
     const recover = ctx.ports.recoverSandbox;
-    if (recover === undefined || !stepIds.some((id) => id.startsWith("test-run-"))) {
+    if (recover === undefined || !stepIds.some((id) => id.startsWith("test-run-") || id.startsWith("self-heal-"))) {
       return;
     }
     const base = { caseId: ctx.payload.caseId, agent: STAGE_AGENT[stage], stage, resumed: true };

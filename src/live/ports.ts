@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
 import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import type { Lesson } from "../memory/lessons.js";
-import { mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
+import { fetchMissingArtifacts } from "../reproduce/maven-deps.js";
+import { couldNotRun, mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
 import type { DockerRun } from "../witness/witness.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
@@ -35,6 +36,8 @@ export interface LivePortsInput {
   readonly sandbox: (spec: SandboxSpec, worktree: string, mavenCache?: string) => Pick<Sandbox, "run">;
   /** The dependency prefetch container (network on; a scratch copy of the poms and the cache); unset: no prefetch. */
   readonly prefetchSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+  /** The prefetch's offline check container (network none, the cache read-only); unset: no prefetch. */
+  readonly prefetchCheckSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
   /** `cache/<ws>/<repo>/m2` and the prefetch's scratch folders. */
   readonly mavenCacheRoot: string;
   readonly mavenScratchRoot: string;
@@ -58,18 +61,55 @@ export interface LivePortsInput {
   readonly commitMessage: string;
 }
 
+/** Marks the failing-output excerpt as one of a run that could not run: a later run with test results replaces it. */
+const COULD_NOT_RUN_MARK = `${FAILING_OUTPUT_FILE}.could-not-run`;
+
+/**
+ * Keep the first failing run's output. An excerpt of a run that could not run (missing artifacts, before self-heal)
+ * gives way to the first run that ran tests, so the Detective reads the real failure.
+ */
+function keepExcerpt(caseDir: string, run: TestRun, output: string): void {
+  const excerptFile = path.join(caseDir, FAILING_OUTPUT_FILE);
+  const mark = path.join(caseDir, COULD_NOT_RUN_MARK);
+  if (run.exitCode === 0 || (existsSync(excerptFile) && !existsSync(mark))) {
+    return;
+  }
+  if (existsSync(excerptFile) && couldNotRun(run)) {
+    return;
+  }
+  mkdirSync(caseDir, { recursive: true });
+  writeFileSync(excerptFile, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
+  if (couldNotRun(run)) {
+    writeFileSync(mark, "");
+  } else {
+    rmSync(mark, { force: true });
+  }
+}
+
+/** The prefetch and self-heal ports, when both prefetch containers are set. */
+function mavenPorts(input: LivePortsInput): Pick<CasePorts, "prefetch" | "fetchArtifacts"> {
+  const { prefetchSandbox, prefetchCheckSandbox } = input;
+  if (prefetchSandbox === undefined || prefetchCheckSandbox === undefined) {
+    return {};
+  }
+  const shared = { worktree: input.worktree, cacheRoot: input.mavenCacheRoot, scratchRoot: input.mavenScratchRoot };
+  const sandbox = (scratch: string, cacheDir: string) => prefetchSandbox(input.sandboxSpec, scratch, cacheDir);
+  return {
+    prefetch: () => prefetchDependencies({
+      ...shared, sandbox, checkSandbox: (scratch, cacheDir) => prefetchCheckSandbox(input.sandboxSpec, scratch, cacheDir),
+    }),
+    fetchArtifacts: (coordinates) => fetchMissingArtifacts({ ...shared, sandbox, coordinates }),
+  };
+}
+
 export function livePorts(input: LivePortsInput): CasePorts {
-  const prefetchSandbox = input.prefetchSandbox;
   const excerptFile = path.join(input.caseDir, FAILING_OUTPUT_FILE);
   const tests = async (): Promise<TestRun> => {
     // Who runs the sandbox, written before Omega's lease: what a takeover checks before clearing a stale one.
     recordSandboxOwner(input.caseDir, input.worktree);
     const cache = mavenCacheDir(input.mavenCacheRoot, input.worktree);
     const { run, output } = await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree, cache), input.testCommand);
-    if (run.exitCode !== 0 && !existsSync(excerptFile)) {
-      mkdirSync(input.caseDir, { recursive: true });
-      writeFileSync(excerptFile, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
-    }
+    keepExcerpt(input.caseDir, run, output);
     return run;
   };
   return {
@@ -77,12 +117,7 @@ export function livePorts(input: LivePortsInput): CasePorts {
     sentinelContext: input.sentinelContext,
     sentinel: input.sentinel,
     runTests: tests,
-    ...(prefetchSandbox === undefined ? {} : {
-      prefetch: () => prefetchDependencies({
-        worktree: input.worktree, cacheRoot: input.mavenCacheRoot, scratchRoot: input.mavenScratchRoot,
-        sandbox: (scratch, cacheDir) => prefetchSandbox(input.sandboxSpec, scratch, cacheDir),
-      }),
-    }),
+    ...mavenPorts(input),
     recoverSandbox: () => recoverStaleSandbox({
       worktree: input.worktree, caseDir: input.caseDir, ...(input.docker === undefined ? {} : { docker: input.docker }),
     }),

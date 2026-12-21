@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS, TEST_RUNS } from "../constants.js";
 import { classifyRuns } from "../reproduce/reproducer.js";
+import { healedRun, healStepId, SELF_HEAL_ROUNDS, selfHealRound } from "../reproduce/self-heal.js";
 import { TestRunSchema } from "../schemas/case.js";
 import { CHECK_RUNNERS, SENTINEL_CHECKS, screenResult } from "../sentinel/screen.js";
 import type { SentinelFinding } from "../sentinel/types.js";
@@ -92,20 +93,19 @@ function saveFailingOutput(ctx: CaseContext, failed: boolean): void {
  * Reproduce: after Screen cleared the case, a dependency prefetch (its own container, with network), then build +
  * tests three times offline in the no-network sandbox; each a journaled activity. A run with no test results is
  * "could not run": the case goes to Needs you as an infra_error with the run's last output lines, never to Investigate.
+ * When the first run could not run for missing artifacts, up to SELF_HEAL_ROUNDS self-heal steps fetch exactly those
+ * and run it again before runs 2 and 3.
  */
 export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   await requireScreened(ctx, "reproduce", args, "run_tests");
-  const prefetch = ctx.ports.prefetch;
   const testSteps: StageStep[] = Array.from({ length: TEST_RUNS }, (_, i) => ({
     id: `test-run-${i + 1}`,
     kind: "activity",
     run: async () => ({ ...(await ctx.ports.runTests(i + 1)) }),
   }));
-  const steps: StageStep[] = prefetch === undefined
-    ? testSteps
-    : [{ id: "prefetch", kind: "activity", run: async () => ({ ...(await prefetch()) }) }, ...testSteps];
-  const epoch = await runStageEpoch(ctx, "reproduce", steps, { onTakeover: sandboxTakeover(ctx, "reproduce") });
-  const runs = testSteps.map((s) => TestRunSchema.parse(epoch.results[s.id]));
+  const epoch = await runStageEpoch(ctx, "reproduce", reproduceSteps(ctx, testSteps), { onTakeover: sandboxTakeover(ctx, "reproduce") });
+  const healRounds = ctx.ports.fetchArtifacts === undefined ? 0 : SELF_HEAL_ROUNDS;
+  const runs = testSteps.map((s, i) => (i === 0 ? healedRun(epoch.results, healRounds) : TestRunSchema.parse(epoch.results[s.id])));
   const c = classifyRuns(runs);
   if (c.outcome === "could_not_run") {
     return couldNotRun(ctx, epoch, c.reason ?? "no test results");
@@ -125,4 +125,19 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
     flakyTests: [...c.flakyTests],
     excerpt: ctx.ports.failingOutput,
   });
+}
+
+/** prefetch (when the ports have one), test-run-1, self-heal-1..N (when they can fetch artifacts), test-run-2..3. */
+function reproduceSteps(ctx: CaseContext, testSteps: readonly StageStep[]): StageStep[] {
+  const { prefetch, fetchArtifacts } = ctx.ports;
+  const prefetchStep: StageStep[] = prefetch === undefined ? [] : [{ id: "prefetch", kind: "activity", run: async () => ({ ...(await prefetch()) }) }];
+  const healSteps: StageStep[] = fetchArtifacts === undefined ? [] : Array.from({ length: SELF_HEAL_ROUNDS }, (_, i): StageStep => ({
+    id: healStepId(i + 1),
+    kind: "activity",
+    run: async ({ prior }) => ({
+      ...(await selfHealRound(i + 1, healedRun(prior, i), { fetchArtifacts, runTests: () => ctx.ports.runTests(1) })),
+    }),
+  }));
+  const [first, ...rest] = testSteps;
+  return [...prefetchStep, ...(first === undefined ? [] : [first]), ...healSteps, ...rest];
 }

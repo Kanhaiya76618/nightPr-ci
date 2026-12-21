@@ -15,6 +15,7 @@ import type { SonarCheckResult } from "../verify/sonar-check.js";
 import type { CloudGateResult } from "../verify/sonar-cloud.js";
 import type { SandboxRecovery } from "../reproduce/sandbox-recovery.js";
 import type { PrefetchResult } from "../reproduce/reproducer.js";
+import type { ArtifactFetch } from "../reproduce/maven-deps.js";
 
 /**
  * The outside world a case touches, behind ports: replay mode answers from `replays/`, live mode uses Docker,
@@ -29,6 +30,8 @@ export interface CasePorts {
   readonly failingOutput: string;
   /** Download the build's dependencies once per pom hash (its own container, with network), so test runs are offline. */
   readonly prefetch?: () => Promise<PrefetchResult>;
+  /** Self-heal: fetch exactly these missing artifacts into the shared cache (the prefetch container, with network). */
+  readonly fetchArtifacts?: (coordinates: readonly string[]) => Promise<ArtifactFetch>;
   /**
    * Before a test-run step is taken over: clear the sandbox lease and containers a dead worker of this host
    * left on the case worktree. Throws when the lease must stay (its owner is alive, or another host's).

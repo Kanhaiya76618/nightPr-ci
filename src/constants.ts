@@ -48,6 +48,10 @@ export const TEST_RUNS = 3;
 /** Reproducer: the dependency prefetch's limit, and how many output lines explain a run that could not run. */
 export const PREFETCH_TIMEOUT_MS = 20 * 60_000;
 export const REPRODUCE_REASON_LINES = 30;
+/** Reproducer: self-heal rounds after an offline run that is missing artifacts (fetch exactly those, run again). */
+export const SELF_HEAL_ROUNDS = 2;
+/** Reproducer: the most missing artifacts read from one run's output. */
+export const MAX_MISSING_ARTIFACTS = 50;
 /** Reproducer: our owner record and Omega's lease each compute the process start time; they may differ by this much. */
 export const SANDBOX_OWNER_START_TOLERANCE_MS = 2_000;
 

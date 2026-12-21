@@ -7,6 +7,7 @@ import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-a
 import { PREFETCH_TIMEOUT_MS, REPRODUCE_REASON_LINES, TEST_RUN_TIMEOUT_MS } from "../constants.js";
 import { dockerBinary, requireDocker } from "../config/docker.js";
 import type { TestRun } from "../schemas/case.js";
+import { parseMissingArtifacts, parseSurefireVersions } from "./coordinates.js";
 
 export type { TestRun } from "../schemas/case.js";
 
@@ -29,8 +30,30 @@ const LOCAL_M2 = `${CACHE_DIR}/m2-local`;
 const HOME = `${CACHE_DIR}/home`;
 /** Where the shared Maven cache is mounted in the container. */
 export const MAVEN_CACHE_MOUNT = "/m2";
-/** Written in a shared cache folder only after `dependency:go-offline` exited 0. */
+/** Written in a shared cache folder only after the downloads exited 0 and the offline check passed. */
 export const PREFETCH_COMPLETE = ".nightcrawler-complete";
+/** The prefetch: dependencies (test scope included) and plugins, into the shared cache. */
+export const PREFETCH_COMMAND =
+  `mvn -B -q dependency:go-offline dependency:resolve dependency:resolve-plugins -DincludeScope=test -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
+/** Where the prefetch writes the effective pom in its scratch folder (it reads the surefire version from it). */
+export const EFFECTIVE_POM = ".nc-effective-pom.xml";
+/** Pinned, so the prefetch never runs whatever help plugin is newest. */
+const HELP_PLUGIN = "org.apache.maven.plugins:maven-help-plugin:3.5.1";
+const EFFECTIVE_POM_COMMAND = `mvn -B -q ${HELP_PLUGIN}:effective-pom -Doutput=${CONTAINER_ROOT}/${EFFECTIVE_POM} -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
+/** Surefire loads its JUnit Platform provider at test time: dependency:go-offline does not fetch it. */
+const SUREFIRE_PROVIDER = "org.apache.maven.surefire:surefire-junit-platform";
+/**
+ * The check before the complete marker: resolve every dependency offline, with the cache as the read-only tail
+ * repository, exactly as a test run sees it (network none).
+ */
+export const OFFLINE_CHECK_COMMAND =
+  `mvn -B -o -q dependency:resolve -DincludeScope=test -Dmaven.repo.local=${CONTAINER_ROOT}/.m2-local -Dmaven.repo.local.tail=${MAVEN_CACHE_MOUNT}`;
+const PREFETCH_REASON_LINES = 5;
+
+/** `mvn dependency:get` of one coordinate (already checked to be `g:a:v[:type[:classifier]]`) into the shared cache. */
+export function dependencyGetCommand(coordinate: string): string {
+  return `mvn -B -q dependency:get -Dartifact=${coordinate} -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
+}
 /** `.mvn` files the prefetch may copy (settings only: never `.mvn/wrapper` or extension jars). */
 const MVN_CONFIGS = [".mvn/maven.config", ".mvn/jvm.config"];
 
@@ -117,6 +140,33 @@ export function createPrefetchSandbox(spec: SandboxSpec, scratch: string, cacheD
   return dockerSandbox(policy, mounts);
 }
 
+/**
+ * The prefetch's offline check container: the same scratch copy of the poms as its root, network none, nothing
+ * inherited, no secrets, and the shared cache mounted read-only (as a test run mounts it).
+ */
+export function prefetchCheckSetup(spec: SandboxSpec, scratch: string, cacheDir: string, dockerExecutable?: string): { policy: DockerSandboxPolicy; mounts: string[] } {
+  const policy: DockerSandboxPolicy = {
+    mode: "docker",
+    ...(dockerExecutable === undefined ? {} : { dockerExecutable }),
+    image: spec.image,
+    root: scratch,
+    network: "none",
+    inheritEnv: false,
+    secretEnv: [],
+    env: { HOME: `${CONTAINER_ROOT}/.home` },
+    cpus: spec.cpus,
+    memory: spec.memory,
+    timeoutMs: PREFETCH_TIMEOUT_MS,
+  };
+  assertSafeTestPolicy(policy);
+  return { policy, mounts: bindMount(path.resolve(cacheDir), MAVEN_CACHE_MOUNT, true) };
+}
+
+export function createPrefetchCheckSandbox(spec: SandboxSpec, scratch: string, cacheDir: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {
+  const { policy, mounts } = prefetchCheckSetup(spec, scratch, cacheDir, dockerExecutable);
+  return dockerSandbox(policy, mounts);
+}
+
 /** The repo's test command as the sandbox runs it: the image's `mvn` (./mvnw downloads Maven), always offline. */
 export function offlineCommand(command: string): string {
   const trimmed = command.trim();
@@ -128,7 +178,7 @@ export function offlineCommand(command: string): string {
 }
 
 /** Every pom.xml in the worktree, relative and sorted, outside our folders, git and build output; symlinks skipped. */
-function pomFiles(worktree: string): string[] {
+export function pomFiles(worktree: string): string[] {
   const skip = new Set([CACHE_DIR, ".git", "target", "node_modules"]);
   const poms: string[] = [];
   const walk = (dir: string): void => {
@@ -194,7 +244,7 @@ export function migrateCaseCache(worktree: string, cacheDir: string): boolean {
 }
 
 /** A scratch folder with copies of the poms and `.mvn` settings files only (regular files, no symlinks). */
-function scratchCopy(worktree: string, scratchRoot: string, poms: readonly string[]): string {
+export function scratchCopy(worktree: string, scratchRoot: string, poms: readonly string[]): string {
   mkdirSync(scratchRoot, { recursive: true });
   const scratch = mkdtempSync(path.join(scratchRoot, "prefetch-"));
   const configs = MVN_CONFIGS.filter((f) => existsSync(path.join(worktree, f)) && lstatSync(path.join(worktree, f)).isFile());
@@ -207,7 +257,8 @@ function scratchCopy(worktree: string, scratchRoot: string, poms: readonly strin
 }
 
 export interface PrefetchResult {
-  readonly status: "fetched" | "reused" | "skipped";
+  /** incomplete: the downloads ran but the offline check failed, so no marker (test runs self-heal what is missing). */
+  readonly status: "fetched" | "reused" | "skipped" | "incomplete";
   readonly pomHash?: string;
   readonly cacheDir?: string;
   readonly reason?: string;
@@ -222,12 +273,39 @@ export interface PrefetchInput {
   readonly scratchRoot: string;
   /** The prefetch container for a scratch folder and the cache folder it fills. */
   readonly sandbox: (scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+  /** The offline check container (network none, the cache read-only) on the same scratch folder and cache. */
+  readonly checkSandbox: (scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+}
+
+type Run = (command: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+
+function runner(sandbox: Pick<Sandbox, "run">): Run {
+  return (command) => sandbox.run({ command: "sh", args: ["-c", command], timeoutMs: PREFETCH_TIMEOUT_MS });
+}
+
+async function mustPass(run: Run, command: string, what: string): Promise<void> {
+  const result = await run(command);
+  if (result.exitCode !== 0) {
+    throw new Error(`${what} failed (exit ${result.exitCode}): ${lastLines(`${result.stdout}\n${result.stderr}`, PREFETCH_REASON_LINES)}`);
+  }
+}
+
+/** The downloads: dependencies and plugins, then the surefire JUnit Platform provider for each surefire version in the effective pom. */
+async function download(run: Run, scratch: string): Promise<void> {
+  await mustPass(run, PREFETCH_COMMAND, "dependency prefetch");
+  await mustPass(run, EFFECTIVE_POM_COMMAND, "dependency prefetch (effective pom)");
+  const effective = path.join(scratch, EFFECTIVE_POM);
+  const versions = existsSync(effective) ? parseSurefireVersions(readFileSync(effective, "utf8")) : [];
+  for (const version of versions) {
+    await mustPass(run, dependencyGetCommand(`${SUREFIRE_PROVIDER}:${version}`), "dependency prefetch (surefire provider)");
+  }
 }
 
 /**
- * Download the Maven dependencies once per pom hash into the shared cache (`mvn dependency:go-offline`), so every
- * test run can be offline. The container sees only a scratch copy of the poms, never the worktree. A complete marker
- * is written only after go-offline exits 0; a case whose cache is complete skips the prefetch.
+ * Download the Maven dependencies once per pom hash into the shared cache, so every test run can be offline. The
+ * containers see only a scratch copy of the poms, never the worktree. The complete marker is written only after the
+ * downloads exit 0 and an offline `dependency:resolve` passes with network none; a case whose cache is complete
+ * skips the prefetch. A failed offline check leaves no marker (the next case prefetches again).
  */
 export async function prefetchDependencies(input: PrefetchInput): Promise<PrefetchResult> {
   const poms = pomFiles(input.worktree);
@@ -244,10 +322,11 @@ export async function prefetchDependencies(input: PrefetchInput): Promise<Prefet
   mkdirSync(cacheDir, { recursive: true });
   const scratch = scratchCopy(input.worktree, input.scratchRoot, poms);
   try {
-    const command = `mvn -B -q dependency:go-offline -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
-    const result = await input.sandbox(scratch, cacheDir).run({ command: "sh", args: ["-c", command], timeoutMs: PREFETCH_TIMEOUT_MS });
-    if (result.exitCode !== 0) {
-      throw new Error(`dependency prefetch failed (exit ${result.exitCode}): ${lastLines(`${result.stdout}\n${result.stderr}`, 5)}`);
+    await download(runner(input.sandbox(scratch, cacheDir)), scratch);
+    const check = await runner(input.checkSandbox(scratch, cacheDir))(OFFLINE_CHECK_COMMAND);
+    if (check.exitCode !== 0) {
+      const reason = `offline check failed (exit ${check.exitCode}): ${lastLines(`${check.stdout}\n${check.stderr}`, PREFETCH_REASON_LINES)}`;
+      return { status: "incomplete", pomHash: hash, cacheDir, reason };
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -296,10 +375,12 @@ export async function runTestsWithOutput(sandbox: Pick<Sandbox, "run">, command:
   const failingTests = parseFailingTests(output);
   const ranTests = output.includes("Tests run:") || failingTests.length > 0;
   const couldNotRun = result.exitCode !== 0 && !ranTests;
+  const missing = couldNotRun ? parseMissingArtifacts(output) : [];
   return {
     run: {
       exitCode: result.exitCode, failingTests, durationMs: Date.now() - started, timedOut: result.timedOut, ranTests,
       ...(couldNotRun ? { reason: lastLines(output) } : {}),
+      ...(missing.length > 0 ? { missingArtifacts: missing } : {}),
     },
     output,
   };

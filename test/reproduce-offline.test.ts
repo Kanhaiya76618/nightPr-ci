@@ -12,8 +12,9 @@ import { ReplayGithub } from "../src/tools/replay-github.js";
 import { runCase } from "../src/workflow/run-case.js";
 import { readLog } from "./helpers.js";
 import {
-  CACHE_DIR, MAVEN_CACHE_MOUNT, PREFETCH_COMPLETE, classifyRuns, mavenCacheDir, migrateCaseCache, offlineCommand, pomHash, prefetchDependencies,
-  prefetchSetup, runTestsWithOutput, testSandboxMounts, testSandboxPolicy, type TestRun,
+  CACHE_DIR, EFFECTIVE_POM, MAVEN_CACHE_MOUNT, OFFLINE_CHECK_COMMAND, PREFETCH_COMMAND, PREFETCH_COMPLETE, classifyRuns, mavenCacheDir,
+  migrateCaseCache, offlineCommand, pomHash, prefetchCheckSetup, prefetchDependencies, prefetchSetup, runTestsWithOutput, testSandboxMounts,
+  testSandboxPolicy, type TestRun,
 } from "../src/reproduce/reproducer.js";
 
 const spec = { image: "maven:3.9-eclipse-temurin-17", cpus: 2, memory: "3g" };
@@ -147,58 +148,82 @@ describe("dependency prefetch", () => {
     return dir;
   }
 
-  /** A prefetch sandbox factory that records what it was given and what the scratch folder held. */
-  function recording(exitCode: number, stdout = "") {
-    const seen: { root: string; cacheDir: string; files: string[]; command: string }[] = [];
-    const factory = (scratch: string, cacheDir: string) => ({
+  /**
+   * Prefetch (network on) and offline-check (network none) sandbox factories that record what they were given and
+   * what the scratch folder held. The effective-pom step writes a pom naming surefire 3.2.5.
+   */
+  function recording(exitCode: number, stdout = "", checkExitCode = 0) {
+    const seen: { root: string; cacheDir: string; files: string[]; command: string; network: "full" | "none" }[] = [];
+    const make = (network: "full" | "none", code: number) => (scratch: string, cacheDir: string) => ({
       run: async (c: { command: string; args?: readonly string[] }) => {
         const files = ["pom.xml", ".mvn/maven.config", ".mvn/wrapper/maven-wrapper.jar", "src"].filter((f) => existsSync(path.join(scratch, f)));
-        seen.push({ root: scratch, cacheDir, files, command: c.args?.[1] ?? "" });
-        return { exitCode, stdout, stderr: "", timedOut: false };
+        const command = c.args?.[1] ?? "";
+        seen.push({ root: scratch, cacheDir, files, command, network });
+        if (command.includes("effective-pom")) {
+          writeFileSync(path.join(scratch, EFFECTIVE_POM), "<plugin><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>");
+        }
+        return { exitCode: code, stdout, stderr: "", timedOut: false };
       },
     });
-    return { seen, factory };
+    return { seen, factory: make("full", exitCode), check: make("none", checkExitCode) };
   }
 
   it("never mounts the worktree: a scratch copy of the poms (and .mvn configs, never the wrapper), the cache the only other mount", async () => {
     const dir = worktree();
     const cacheRoot = path.join(root(), "cache", "ws", "repo", "m2");
     const scratchRoot = path.join(root(), "scratch");
-    const { seen, factory } = recording(0);
-    const r = await prefetchDependencies({ worktree: dir, cacheRoot, scratchRoot, sandbox: factory });
+    const { seen, factory, check } = recording(0);
+    const r = await prefetchDependencies({ worktree: dir, cacheRoot, scratchRoot, sandbox: factory, checkSandbox: check });
     expect(r).toMatchObject({ status: "fetched", cacheDir: path.join(cacheRoot, r.pomHash ?? "") });
-    expect(seen[0]?.files).toEqual(["pom.xml", ".mvn/maven.config"]);
-    expect(seen[0]?.command).toBe(`mvn -B -q dependency:go-offline -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`);
+    expect(seen.map((s) => s.files)).toEqual(seen.map(() => ["pom.xml", ".mvn/maven.config"]));
+    expect(seen.map((s) => [s.network, s.command])).toEqual([
+      ["full", PREFETCH_COMMAND],
+      ["full", expect.stringContaining(":effective-pom -Doutput=/workspace/")],
+      ["full", `mvn -B -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.2.5 -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`],
+      ["none", OFFLINE_CHECK_COMMAND],
+    ]);
+    expect(PREFETCH_COMMAND).toBe(
+      `mvn -B -q dependency:go-offline dependency:resolve dependency:resolve-plugins -DincludeScope=test -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`,
+    );
+    expect(OFFLINE_CHECK_COMMAND).toMatch(/^mvn -B -o -q dependency:resolve -DincludeScope=test /);
+    expect(new Set(seen.map((s) => s.root)).size).toBe(1);
     expect(existsSync(seen[0]?.root ?? "")).toBe(false);
+    const checkSetup = prefetchCheckSetup(spec, seen[0]?.root ?? "", seen[0]?.cacheDir ?? "");
+    expect(checkSetup.policy).toMatchObject({ network: "none", inheritEnv: false, secretEnv: [] });
+    expect(checkSetup.mounts).toEqual(["--mount", `type=bind,src=${r.cacheDir ?? ""},dst=${MAVEN_CACHE_MOUNT},readonly`]);
     const { policy, mounts } = prefetchSetup(spec, seen[0]?.root ?? "", seen[0]?.cacheDir ?? "");
     expect(policy).toMatchObject({ network: "full", inheritEnv: false, secretEnv: [], env: { HOME: "/workspace/.home" } });
     expect([policy.root, ...mounts].some((m) => m.includes(dir))).toBe(false);
     expect(mounts).toEqual(["--mount", `type=bind,src=${r.cacheDir ?? ""},dst=${MAVEN_CACHE_MOUNT}`]);
   });
 
-  it("writes the complete marker only after go-offline exits 0, and a second case with the same pom reuses the cache", async () => {
+  it("writes the complete marker only after the downloads and the offline check pass; a second case with the same pom reuses the cache", async () => {
     const cacheRoot = path.join(root(), "m2");
     const scratchRoot = path.join(root(), "scratch");
     const failing = recording(1, "Could not resolve dependencies");
-    await expect(prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: failing.factory }))
+    await expect(prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: failing.factory, checkSandbox: failing.check }))
       .rejects.toThrow(/dependency prefetch failed \(exit 1\): Could not resolve dependencies/);
     const hash = pomHash(worktree()) ?? "";
     expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(false);
     expect(existsSync(failing.seen[0]?.root ?? "")).toBe(false);
+    const offlineFails = recording(0, "Cannot access central in offline mode", 1);
+    expect(await prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: offlineFails.factory, checkSandbox: offlineFails.check }))
+      .toMatchObject({ status: "incomplete", reason: expect.stringContaining("offline check failed (exit 1)") });
+    expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(false);
     const ok = recording(0);
-    expect(await prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: ok.factory })).toMatchObject({ status: "fetched" });
+    const prefetch = (pom?: string) => prefetchDependencies({ worktree: worktree(pom), cacheRoot, scratchRoot, sandbox: ok.factory, checkSandbox: ok.check });
+    expect(await prefetch()).toMatchObject({ status: "fetched" });
     expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(true);
-    expect(await prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: ok.factory }))
-      .toMatchObject({ status: "reused", idempotentSkip: true, cacheDir: path.join(cacheRoot, hash) });
-    expect(ok.seen).toHaveLength(1);
-    expect(await prefetchDependencies({ worktree: worktree("<project><version>2</version></project>"), cacheRoot, scratchRoot, sandbox: ok.factory }))
-      .toMatchObject({ status: "fetched" });
-    expect(ok.seen).toHaveLength(2);
+    expect(await prefetch()).toMatchObject({ status: "reused", idempotentSkip: true, cacheDir: path.join(cacheRoot, hash) });
+    expect(ok.seen).toHaveLength(4);
+    expect(await prefetch("<project><version>2</version></project>")).toMatchObject({ status: "fetched" });
+    expect(ok.seen).toHaveLength(8);
     expect(mavenCacheDir(cacheRoot, worktree())).toBe(path.join(cacheRoot, hash));
   });
 
   it("skips a repo without a pom", async () => {
-    const r = await prefetchDependencies({ worktree: root(), cacheRoot: root(), scratchRoot: root(), sandbox: recording(0).factory });
+    const { factory, check } = recording(0);
+    const r = await prefetchDependencies({ worktree: root(), cacheRoot: root(), scratchRoot: root(), sandbox: factory, checkSandbox: check });
     expect(r).toMatchObject({ status: "skipped" });
   });
 
