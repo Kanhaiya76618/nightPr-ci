@@ -13,7 +13,7 @@ import { runCase } from "../src/workflow/run-case.js";
 import { readLog } from "./helpers.js";
 import { MAVEN_CACHE_MOUNT, pomHash, runTestsWithOutput, type TestRun } from "../src/reproduce/reproducer.js";
 import {
-  fetchMissingArtifacts, MAX_MISSING_ARTIFACTS, parseMissingArtifacts, parseSurefireVersions, type ArtifactFetch,
+  fetchMissingArtifacts, MAX_MISSING_ARTIFACTS, parseMissingArtifacts, type ArtifactFetch,
 } from "../src/reproduce/maven-deps.js";
 import { SELF_HEAL_ROUNDS } from "../src/reproduce/self-heal.js";
 import { livePorts, type LivePortsInput } from "../src/live/ports.js";
@@ -71,20 +71,6 @@ describe("missing artifacts in an offline run", () => {
     expect(ran.run.missingArtifacts).toBeUndefined();
   });
 
-  it("reads the surefire versions of an effective pom", () => {
-    const pom = [
-      "<projects><project><build><pluginManagement><plugins><plugin>",
-      "<groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version>",
-      "</plugin></plugins></pluginManagement><plugins>",
-      "<plugin><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>",
-      "<plugin><artifactId>maven-surefire-plugin</artifactId>\n  <version>3.2.5</version></plugin>",
-      "<plugin><artifactId>maven-surefire-plugin</artifactId><configuration/></plugin>",
-      "<plugin><artifactId>maven-surefire-plugin</artifactId><version>${evil;rm -rf}</version></plugin>",
-      "</plugins></build></project></projects>",
-    ].join("\n");
-    expect(parseSurefireVersions(pom)).toEqual(["3.2.5"]);
-    expect(parseSurefireVersions("<project/>")).toEqual([]);
-  });
 });
 
 describe("fetching the missing artifacts", () => {
@@ -112,8 +98,8 @@ describe("fetching the missing artifacts", () => {
       coordinates: ["net.bytebuddy:byte-buddy:1.14.19", "org.mockito:mockito-core:5.11.0", "org.nope:nope:1.0", "bad;rm -rf /:x:1"],
     });
     expect(seen.map((s) => s.command)).toEqual([
-      `mvn -B -q dependency:get -Dartifact=net.bytebuddy:byte-buddy:1.14.19 -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`,
-      `mvn -B -q dependency:get -Dartifact=org.nope:nope:1.0 -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`,
+      `mvn -B -q dependency:get -Dartifact=net.bytebuddy:byte-buddy:1.14.19 -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`,
+      `mvn -B -q dependency:get -Dartifact=org.nope:nope:1.0 -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`,
     ]);
     expect(result).toEqual({
       fetched: ["net.bytebuddy:byte-buddy:1.14.19"],
@@ -149,7 +135,7 @@ describe("live ports", () => {
     } as unknown as LivePortsInput;
     const ports = livePorts(input);
     expect(await ports.prefetch?.()).toMatchObject({ status: "fetched" });
-    expect(networks).toEqual(["full", "full", "none"]);
+    expect(networks).toEqual(["full", "none"]);
     expect(await ports.fetchArtifacts?.(["net.bytebuddy:byte-buddy:1.14.19"]))
       .toEqual({ fetched: ["net.bytebuddy:byte-buddy:1.14.19"], alreadyPresent: [], failed: [] });
     expect((await ports.runTests(1)).missingArtifacts).toContain("net.bytebuddy:byte-buddy:1.14.19");

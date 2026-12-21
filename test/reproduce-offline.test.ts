@@ -12,7 +12,7 @@ import { ReplayGithub } from "../src/tools/replay-github.js";
 import { runCase } from "../src/workflow/run-case.js";
 import { readLog } from "./helpers.js";
 import {
-  CACHE_DIR, EFFECTIVE_POM, MAVEN_CACHE_MOUNT, OFFLINE_CHECK_COMMAND, PREFETCH_COMMAND, PREFETCH_COMPLETE, classifyRuns, mavenCacheDir,
+  CACHE_DIR, MAVEN_CACHE_MOUNT, OFFLINE_CHECK_COMMAND, PREFETCH_COMMAND, PREFETCH_COMPLETE, classifyRuns, mavenCacheDir,
   migrateCaseCache, offlineCommand, pomHash, prefetchCheckSetup, prefetchDependencies, prefetchSetup, runTestsWithOutput, testSandboxMounts,
   testSandboxPolicy, type TestRun,
 } from "../src/reproduce/reproducer.js";
@@ -150,7 +150,7 @@ describe("dependency prefetch", () => {
 
   /**
    * Prefetch (network on) and offline-check (network none) sandbox factories that record what they were given and
-   * what the scratch folder held. The effective-pom step writes a pom naming surefire 3.2.5.
+   * what the scratch folder held.
    */
   function recording(exitCode: number, stdout = "", checkExitCode = 0) {
     const seen: { root: string; cacheDir: string; files: string[]; command: string; network: "full" | "none" }[] = [];
@@ -159,9 +159,6 @@ describe("dependency prefetch", () => {
         const files = ["pom.xml", ".mvn/maven.config", ".mvn/wrapper/maven-wrapper.jar", "src"].filter((f) => existsSync(path.join(scratch, f)));
         const command = c.args?.[1] ?? "";
         seen.push({ root: scratch, cacheDir, files, command, network });
-        if (command.includes("effective-pom")) {
-          writeFileSync(path.join(scratch, EFFECTIVE_POM), "<plugin><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>");
-        }
         return { exitCode: code, stdout, stderr: "", timedOut: false };
       },
     });
@@ -178,8 +175,6 @@ describe("dependency prefetch", () => {
     expect(seen.map((s) => s.files)).toEqual(seen.map(() => ["pom.xml", ".mvn/maven.config"]));
     expect(seen.map((s) => [s.network, s.command])).toEqual([
       ["full", PREFETCH_COMMAND],
-      ["full", expect.stringContaining(":effective-pom -Doutput=/workspace/")],
-      ["full", `mvn -B -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.2.5 -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`],
       ["none", OFFLINE_CHECK_COMMAND],
     ]);
     expect(PREFETCH_COMMAND).toBe(
@@ -215,9 +210,9 @@ describe("dependency prefetch", () => {
     expect(await prefetch()).toMatchObject({ status: "fetched" });
     expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(true);
     expect(await prefetch()).toMatchObject({ status: "reused", idempotentSkip: true, cacheDir: path.join(cacheRoot, hash) });
-    expect(ok.seen).toHaveLength(4);
+    expect(ok.seen).toHaveLength(2);
     expect(await prefetch("<project><version>2</version></project>")).toMatchObject({ status: "fetched" });
-    expect(ok.seen).toHaveLength(8);
+    expect(ok.seen).toHaveLength(4);
     expect(mavenCacheDir(cacheRoot, worktree())).toBe(path.join(cacheRoot, hash));
   });
 

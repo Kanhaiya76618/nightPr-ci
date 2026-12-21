@@ -14,7 +14,6 @@ const EDGE_PUNCTUATION = new Set(["(", ")", ",", ";", ":", ".", "'", '"']);
 const SAFE_PART = /^[\w.-]+$/;
 const LETTER_FIRST = /^[A-Za-z]/;
 const DIGIT_FIRST = /^\d/;
-const SUREFIRE_ARTIFACT = "<artifactId>maven-surefire-plugin</artifactId>";
 
 function trimPunctuation(token: string): string {
   let start = 0;
@@ -85,23 +84,6 @@ export function parseMissingArtifacts(output: string): string[] {
     });
   }
   return [...found];
-}
-
-/** The maven-surefire-plugin versions in an effective pom (the `<version>` right after its artifactId). */
-export function parseSurefireVersions(effectivePom: string): string[] {
-  const versions = new Set<string>();
-  let at = effectivePom.indexOf(SUREFIRE_ARTIFACT);
-  while (at >= 0) {
-    const from = at + SUREFIRE_ARTIFACT.length;
-    const next = effectivePom.slice(from, from + 200).trimStart();
-    const close = next.indexOf("</version>");
-    const version = next.startsWith("<version>") && close > 0 ? next.slice("<version>".length, close).trim() : "";
-    if (SAFE_PART.test(version) && DIGIT_FIRST.test(version)) {
-      versions.add(version);
-    }
-    at = effectivePom.indexOf(SUREFIRE_ARTIFACT, from);
-  }
-  return [...versions];
 }
 
 /** Where an artifact's file sits in a Maven local repository (`g/r/o/u/p/artifact/version/artifact-version[-classifier].ext`). */

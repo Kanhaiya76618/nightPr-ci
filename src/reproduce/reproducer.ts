@@ -7,7 +7,7 @@ import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-a
 import { PREFETCH_TIMEOUT_MS, REPRODUCE_REASON_LINES, TEST_RUN_TIMEOUT_MS } from "../constants.js";
 import { dockerBinary, requireDocker } from "../config/docker.js";
 import type { TestRun } from "../schemas/case.js";
-import { parseMissingArtifacts, parseSurefireVersions } from "./coordinates.js";
+import { parseMissingArtifacts } from "./coordinates.js";
 
 export type { TestRun } from "../schemas/case.js";
 
@@ -35,13 +35,6 @@ export const PREFETCH_COMPLETE = ".nightcrawler-complete";
 /** The prefetch: dependencies (test scope included) and plugins, into the shared cache. */
 export const PREFETCH_COMMAND =
   `mvn -B -q dependency:go-offline dependency:resolve dependency:resolve-plugins -DincludeScope=test -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
-/** Where the prefetch writes the effective pom in its scratch folder (it reads the surefire version from it). */
-export const EFFECTIVE_POM = ".nc-effective-pom.xml";
-/** Pinned, so the prefetch never runs whatever help plugin is newest. */
-const HELP_PLUGIN = "org.apache.maven.plugins:maven-help-plugin:3.5.1";
-const EFFECTIVE_POM_COMMAND = `mvn -B -q ${HELP_PLUGIN}:effective-pom -Doutput=${CONTAINER_ROOT}/${EFFECTIVE_POM} -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
-/** Surefire loads its JUnit Platform provider at test time: dependency:go-offline does not fetch it. */
-const SUREFIRE_PROVIDER = "org.apache.maven.surefire:surefire-junit-platform";
 /**
  * The check before the complete marker: resolve every dependency offline, with the cache as the read-only tail
  * repository, exactly as a test run sees it (network none).
@@ -52,7 +45,7 @@ const PREFETCH_REASON_LINES = 5;
 
 /** `mvn dependency:get` of one coordinate (already checked to be `g:a:v[:type[:classifier]]`) into the shared cache. */
 export function dependencyGetCommand(coordinate: string): string {
-  return `mvn -B -q dependency:get -Dartifact=${coordinate} -Dtransitive=true -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
+  return `mvn -B -q dependency:get -Dartifact=${coordinate} -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
 }
 /** `.mvn` files the prefetch may copy (settings only: never `.mvn/wrapper` or extension jars). */
 const MVN_CONFIGS = [".mvn/maven.config", ".mvn/jvm.config"];
@@ -290,16 +283,6 @@ async function mustPass(run: Run, command: string, what: string): Promise<void> 
   }
 }
 
-/** The downloads: dependencies and plugins, then the surefire JUnit Platform provider for each surefire version in the effective pom. */
-async function download(run: Run, scratch: string): Promise<void> {
-  await mustPass(run, PREFETCH_COMMAND, "dependency prefetch");
-  await mustPass(run, EFFECTIVE_POM_COMMAND, "dependency prefetch (effective pom)");
-  const effective = path.join(scratch, EFFECTIVE_POM);
-  const versions = existsSync(effective) ? parseSurefireVersions(readFileSync(effective, "utf8")) : [];
-  for (const version of versions) {
-    await mustPass(run, dependencyGetCommand(`${SUREFIRE_PROVIDER}:${version}`), "dependency prefetch (surefire provider)");
-  }
-}
 
 /**
  * Download the Maven dependencies once per pom hash into the shared cache, so every test run can be offline. The
@@ -322,7 +305,7 @@ export async function prefetchDependencies(input: PrefetchInput): Promise<Prefet
   mkdirSync(cacheDir, { recursive: true });
   const scratch = scratchCopy(input.worktree, input.scratchRoot, poms);
   try {
-    await download(runner(input.sandbox(scratch, cacheDir)), scratch);
+    await mustPass(runner(input.sandbox(scratch, cacheDir)), PREFETCH_COMMAND, "dependency prefetch");
     const check = await runner(input.checkSandbox(scratch, cacheDir))(OFFLINE_CHECK_COMMAND);
     if (check.exitCode !== 0) {
       const reason = `offline check failed (exit ${check.exitCode}): ${lastLines(`${check.stdout}\n${check.stderr}`, PREFETCH_REASON_LINES)}`;

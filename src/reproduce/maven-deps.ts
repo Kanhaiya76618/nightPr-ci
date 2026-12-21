@@ -6,7 +6,7 @@ import { artifactFile, isGetCoordinate } from "./coordinates.js";
 import { dependencyGetCommand, lastLines, pomFiles, pomHash, scratchCopy } from "./reproducer.js";
 
 export { MAX_MISSING_ARTIFACTS } from "../constants.js";
-export { parseMissingArtifacts, parseSurefireVersions, toGetCoordinate } from "./coordinates.js";
+export { parseMissingArtifacts, toGetCoordinate } from "./coordinates.js";
 
 /** What one self-heal fetch did with each coordinate it was given. */
 export interface ArtifactFetch {
@@ -29,7 +29,7 @@ const FETCH_REASON_LINES = 5;
 
 /**
  * Self-heal: fetch exactly the artifacts an offline test run said were missing (`mvn dependency:get
- * -Dartifact=g:a:v -Dtransitive=true`) into the shared cache, in the same locked-down prefetch container as the
+ * -Dartifact=g:a:v`) into the shared cache, in the same locked-down prefetch container as the
  * prefetch: a scratch copy of the poms, never the worktree. A coordinate already in the cache is not fetched again;
  * one that is not a plain Maven coordinate is refused, never put in a command.
  */
