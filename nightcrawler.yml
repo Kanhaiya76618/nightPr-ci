@@ -30,8 +30,9 @@ workspaces:
         sandbox: { image: maven:3.9-eclipse-temurin-17, network: false, cpus: 2, memory: 3g }
         commands:
           # The image's mvn (./mvnw downloads Maven), offline: a prefetch step fills the case's Maven cache first.
-          build: mvn -B -o -DskipTests compile
-          test: mvn -B -o test
+          # git-commit-id can't read a git worktree's .git inside the container; it only stamps build info.
+          build: mvn -B -o -Dmaven.gitcommitid.skip=true -DskipTests compile
+          test: mvn -B -o -Dmaven.gitcommitid.skip=true test
         tests: { paths: ["src/test/**"], retries: 3, modifyExisting: false, addNew: true }
         upgrades: { order: [patch, minor], major: report-only }
         bisect: { maxProbes: 12, maxMinutes: 60 }
