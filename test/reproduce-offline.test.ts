@@ -12,7 +12,8 @@ import { ReplayGithub } from "../src/tools/replay-github.js";
 import { runCase } from "../src/workflow/run-case.js";
 import { readLog } from "./helpers.js";
 import {
-  CACHE_DIR, classifyRuns, offlineCommand, prefetchDependencies, prefetchSandboxPolicy, runTestsWithOutput, testSandboxPolicy, type TestRun,
+  CACHE_DIR, MAVEN_CACHE_MOUNT, PREFETCH_COMPLETE, classifyRuns, mavenCacheDir, migrateCaseCache, offlineCommand, pomHash, prefetchDependencies,
+  prefetchSetup, runTestsWithOutput, testSandboxMounts, testSandboxPolicy, type TestRun,
 } from "../src/reproduce/reproducer.js";
 
 const spec = { image: "maven:3.9-eclipse-temurin-17", cpus: 2, memory: "3g" };
@@ -80,13 +81,20 @@ describe("Java tests run offline", () => {
     expect(offlineCommand("npm test")).toBe("npm test");
   });
 
-  it("runs tests with network none, a writable HOME and the Maven cache read-only", async () => {
-    const policy = testSandboxPolicy(spec, "/work/ws/case");
+  it("runs tests with network none, a writable HOME and the shared Maven cache mounted read-only", async () => {
+    const cache = "/nc/cache/ws/repo/m2/abc";
+    const policy = testSandboxPolicy(spec, "/work/ws/case", undefined, cache);
     expect(policy).toMatchObject({
       network: "none", inheritEnv: false, secretEnv: [],
-      env: { HOME: `/workspace/${CACHE_DIR}/home`, MAVEN_ARGS: `-Dmaven.repo.local=/workspace/${CACHE_DIR}/m2` },
-      antiLeak: { readOnlyPaths: [`${CACHE_DIR}/m2`] },
+      env: {
+        HOME: `/workspace/${CACHE_DIR}/home`,
+        MAVEN_ARGS: `-Dmaven.repo.local=/workspace/${CACHE_DIR}/m2-local -Dmaven.repo.local.tail=${MAVEN_CACHE_MOUNT}`,
+      },
     });
+    expect(policy.antiLeak).toBeUndefined();
+    expect(testSandboxMounts(cache)).toEqual(["--mount", `type=bind,src=${cache},dst=${MAVEN_CACHE_MOUNT},readonly`]);
+    expect(testSandboxMounts(undefined)).toEqual([]);
+    expect(testSandboxPolicy(spec, "/work/ws/case").env?.["MAVEN_ARGS"]).toBe(`-Dmaven.repo.local=/workspace/${CACHE_DIR}/m2-local`);
     const { sandbox, calls } = sandboxSaying(SUREFIRE);
     await runTestsWithOutput(sandbox, "./mvnw test");
     expect(calls[0]?.args).toEqual(["-c", "mvn -o test"]);
@@ -127,39 +135,82 @@ describe("the Reproduce stage", () => {
 });
 
 describe("dependency prefetch", () => {
+  const root = (): string => mkdtempSync(path.join(tmpdir(), "nc-prefetch-"));
   function worktree(pom = "<project/>"): string {
-    const dir = mkdtempSync(path.join(tmpdir(), "nc-prefetch-"));
+    const dir = root();
     writeFileSync(path.join(dir, "pom.xml"), pom);
     mkdirSync(path.join(dir, "src"));
+    mkdirSync(path.join(dir, ".devcontainer"));
+    mkdirSync(path.join(dir, ".mvn", "wrapper"), { recursive: true });
+    writeFileSync(path.join(dir, ".mvn", "maven.config"), "-B\n");
+    writeFileSync(path.join(dir, ".mvn", "wrapper", "maven-wrapper.jar"), "jar");
     return dir;
   }
 
-  it("runs with network, no secrets, the worktree read-only and only the cache writable", () => {
+  /** A prefetch sandbox factory that records what it was given and what the scratch folder held. */
+  function recording(exitCode: number, stdout = "") {
+    const seen: { root: string; cacheDir: string; files: string[]; command: string }[] = [];
+    const factory = (scratch: string, cacheDir: string) => ({
+      run: async (c: { command: string; args?: readonly string[] }) => {
+        const files = ["pom.xml", ".mvn/maven.config", ".mvn/wrapper/maven-wrapper.jar", "src"].filter((f) => existsSync(path.join(scratch, f)));
+        seen.push({ root: scratch, cacheDir, files, command: c.args?.[1] ?? "" });
+        return { exitCode, stdout, stderr: "", timedOut: false };
+      },
+    });
+    return { seen, factory };
+  }
+
+  it("never mounts the worktree: a scratch copy of the poms (and .mvn configs, never the wrapper), the cache the only other mount", async () => {
     const dir = worktree();
-    const policy = prefetchSandboxPolicy(spec, dir);
-    expect(policy).toMatchObject({ network: "full", inheritEnv: false, secretEnv: [], env: { HOME: `/workspace/${CACHE_DIR}/home` } });
-    expect(policy.antiLeak?.readOnlyPaths).toEqual(["pom.xml", "src"]);
+    const cacheRoot = path.join(root(), "cache", "ws", "repo", "m2");
+    const scratchRoot = path.join(root(), "scratch");
+    const { seen, factory } = recording(0);
+    const r = await prefetchDependencies({ worktree: dir, cacheRoot, scratchRoot, sandbox: factory });
+    expect(r).toMatchObject({ status: "fetched", cacheDir: path.join(cacheRoot, r.pomHash ?? "") });
+    expect(seen[0]?.files).toEqual(["pom.xml", ".mvn/maven.config"]);
+    expect(seen[0]?.command).toBe(`mvn -B -q dependency:go-offline -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`);
+    expect(existsSync(seen[0]?.root ?? "")).toBe(false);
+    const { policy, mounts } = prefetchSetup(spec, seen[0]?.root ?? "", seen[0]?.cacheDir ?? "");
+    expect(policy).toMatchObject({ network: "full", inheritEnv: false, secretEnv: [], env: { HOME: "/workspace/.home" } });
+    expect([policy.root, ...mounts].some((m) => m.includes(dir))).toBe(false);
+    expect(mounts).toEqual(["--mount", `type=bind,src=${r.cacheDir ?? ""},dst=${MAVEN_CACHE_MOUNT}`]);
   });
 
-  it("runs once per pom hash, and again when the pom changes", async () => {
-    const dir = worktree();
-    const { sandbox, calls } = sandboxSaying("", 0);
-    expect(await prefetchDependencies({ sandbox, worktree: dir })).toMatchObject({ status: "fetched" });
-    expect(await prefetchDependencies({ sandbox, worktree: dir })).toMatchObject({ status: "reused", idempotentSkip: true });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.args?.[1]).toBe(`mvn -B -q dependency:go-offline -Dmaven.repo.local=/workspace/${CACHE_DIR}/m2`);
-    writeFileSync(path.join(dir, "pom.xml"), "<project><version>2</version></project>");
-    expect(await prefetchDependencies({ sandbox, worktree: dir })).toMatchObject({ status: "fetched" });
-    expect(calls).toHaveLength(2);
-    expect(readFileSync(path.join(dir, CACHE_DIR, ".gitignore"), "utf8")).toBe("*\n");
-  });
-
-  it("skips a repo without a pom, and fails plainly when the download fails", async () => {
-    const none = mkdtempSync(path.join(tmpdir(), "nc-prefetch-"));
-    expect(await prefetchDependencies({ sandbox: sandboxSaying("", 0).sandbox, worktree: none })).toMatchObject({ status: "skipped" });
-    const dir = worktree();
-    await expect(prefetchDependencies({ sandbox: sandboxSaying("Could not resolve dependencies", 1).sandbox, worktree: dir }))
+  it("writes the complete marker only after go-offline exits 0, and a second case with the same pom reuses the cache", async () => {
+    const cacheRoot = path.join(root(), "m2");
+    const scratchRoot = path.join(root(), "scratch");
+    const failing = recording(1, "Could not resolve dependencies");
+    await expect(prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: failing.factory }))
       .rejects.toThrow(/dependency prefetch failed \(exit 1\): Could not resolve dependencies/);
-    expect(existsSync(path.join(dir, CACHE_DIR, "prefetch.json"))).toBe(false);
+    const hash = pomHash(worktree()) ?? "";
+    expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(false);
+    expect(existsSync(failing.seen[0]?.root ?? "")).toBe(false);
+    const ok = recording(0);
+    expect(await prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: ok.factory })).toMatchObject({ status: "fetched" });
+    expect(existsSync(path.join(cacheRoot, hash, PREFETCH_COMPLETE))).toBe(true);
+    expect(await prefetchDependencies({ worktree: worktree(), cacheRoot, scratchRoot, sandbox: ok.factory }))
+      .toMatchObject({ status: "reused", idempotentSkip: true, cacheDir: path.join(cacheRoot, hash) });
+    expect(ok.seen).toHaveLength(1);
+    expect(await prefetchDependencies({ worktree: worktree("<project><version>2</version></project>"), cacheRoot, scratchRoot, sandbox: ok.factory }))
+      .toMatchObject({ status: "fetched" });
+    expect(ok.seen).toHaveLength(2);
+    expect(mavenCacheDir(cacheRoot, worktree())).toBe(path.join(cacheRoot, hash));
+  });
+
+  it("skips a repo without a pom", async () => {
+    const r = await prefetchDependencies({ worktree: root(), cacheRoot: root(), scratchRoot: root(), sandbox: recording(0).factory });
+    expect(r).toMatchObject({ status: "skipped" });
+  });
+
+  it("moves an old per-case cache into the shared one, without marking it complete", () => {
+    const dir = worktree();
+    mkdirSync(path.join(dir, CACHE_DIR, "m2", "org", "x"), { recursive: true });
+    writeFileSync(path.join(dir, CACHE_DIR, "m2", "org", "x", "x.jar"), "jar");
+    const cacheDir = path.join(root(), "m2", "h");
+    expect(migrateCaseCache(dir, cacheDir)).toBe(true);
+    expect(readFileSync(path.join(cacheDir, "org", "x", "x.jar"), "utf8")).toBe("jar");
+    expect(existsSync(path.join(dir, CACHE_DIR, "m2"))).toBe(false);
+    expect(existsSync(path.join(cacheDir, PREFETCH_COMPLETE))).toBe(false);
+    expect(migrateCaseCache(dir, cacheDir)).toBe(false);
   });
 });

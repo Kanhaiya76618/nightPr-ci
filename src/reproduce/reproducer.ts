@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-agi/omega-core";
 import { PREFETCH_TIMEOUT_MS, REPRODUCE_REASON_LINES, TEST_RUN_TIMEOUT_MS } from "../constants.js";
@@ -15,34 +17,51 @@ export interface SandboxSpec {
 }
 
 /**
- * The case's Maven cache and HOME, inside the worktree (the only folder the sandbox mounts), ignored by git:
- * `.nc/m2` (the local repository the prefetch fills) and `.nc/home` (a writable HOME for the build).
+ * The case's own build folders, inside the worktree (the sandbox's root), ignored by git: `.nc/home` (a writable
+ * HOME) and `.nc/m2-local` (a writable local Maven repository, for what the build itself writes). The dependencies
+ * come from the shared cache (`cache/<ws>/<repo>/m2/<pom sha256>/`), mounted read-only at /m2 as Maven 3.9's
+ * read-only "tail" repository. `.nc/m2` is where an older crew kept a per-case cache (see migrateCaseCache).
  */
 export const CACHE_DIR = ".nc";
 const CONTAINER_ROOT = "/workspace";
-const M2 = `${CACHE_DIR}/m2`;
+const OLD_M2 = `${CACHE_DIR}/m2`;
+const LOCAL_M2 = `${CACHE_DIR}/m2-local`;
 const HOME = `${CACHE_DIR}/home`;
-const PREFETCH_MARKER = "prefetch.json";
+/** Where the shared Maven cache is mounted in the container. */
+export const MAVEN_CACHE_MOUNT = "/m2";
+/** Written in a shared cache folder only after `dependency:go-offline` exited 0. */
+export const PREFETCH_COMPLETE = ".nightcrawler-complete";
+/** `.mvn` files the prefetch may copy (settings only: never `.mvn/wrapper` or extension jars). */
+const MVN_CONFIGS = [".mvn/maven.config", ".mvn/jvm.config"];
 
-/** HOME and the local Maven repository inside the container (Maven 3.9 reads MAVEN_ARGS). */
-const MAVEN_ENV: Readonly<Record<string, string>> = {
-  HOME: `${CONTAINER_ROOT}/${HOME}`,
-  MAVEN_ARGS: `-Dmaven.repo.local=${CONTAINER_ROOT}/${M2}`,
-};
-
-/** Create the cache folders (git ignores everything in them). */
+/** Create the case's build folders (git ignores everything in them). */
 export function ensureCacheDir(worktree: string): void {
-  mkdirSync(path.join(worktree, M2), { recursive: true });
+  mkdirSync(path.join(worktree, LOCAL_M2), { recursive: true });
   mkdirSync(path.join(worktree, HOME), { recursive: true });
   writeFileSync(path.join(worktree, CACHE_DIR, ".gitignore"), "*\n");
 }
 
+/** A `docker create --mount` value, quoted the way Docker's CSV parser reads it. */
+function bindMount(src: string, dst: string, readonly: boolean): string[] {
+  if (/[\0\n\r]/.test(src)) {
+    throw new Error("a mount path contains an invalid character");
+  }
+  const value = src.includes(",") || src.includes('"') ? `"${src.replace(/"/g, '""')}"` : src;
+  return ["--mount", `type=bind,src=${value},dst=${dst}${readonly ? ",readonly" : ""}`];
+}
+
+/** The shared Maven cache, read-only, for a test run (none when there is no cache yet). */
+export function testSandboxMounts(mavenCache: string | undefined): string[] {
+  return mavenCache === undefined ? [] : bindMount(path.resolve(mavenCache), MAVEN_CACHE_MOUNT, true);
+}
+
 /**
  * The build and test container (SPEC §8): Omega's DockerSandbox with no network, nothing inherited from our
- * environment and no secrets. Only the worktree is mounted; the Maven cache in it is read-only (it is filled by
- * the prefetch), HOME is writable. Omega runs the container as our own non-root uid:gid.
+ * environment and no secrets. The worktree is the root; the shared Maven cache is a read-only tail repository.
+ * Omega runs the container as our own non-root uid:gid.
  */
-export function testSandboxPolicy(spec: SandboxSpec, worktree: string, dockerExecutable?: string): DockerSandboxPolicy {
+export function testSandboxPolicy(spec: SandboxSpec, worktree: string, dockerExecutable?: string, mavenCache?: string): DockerSandboxPolicy {
+  const tail = mavenCache === undefined ? "" : ` -Dmaven.repo.local.tail=${MAVEN_CACHE_MOUNT}`;
   const policy: DockerSandboxPolicy = {
     mode: "docker",
     ...(dockerExecutable === undefined ? {} : { dockerExecutable }),
@@ -51,46 +70,51 @@ export function testSandboxPolicy(spec: SandboxSpec, worktree: string, dockerExe
     network: "none",
     inheritEnv: false,
     secretEnv: [],
-    env: { ...MAVEN_ENV },
+    env: { HOME: `${CONTAINER_ROOT}/${HOME}`, MAVEN_ARGS: `-Dmaven.repo.local=${CONTAINER_ROOT}/${LOCAL_M2}${tail}` },
     cpus: spec.cpus,
     memory: spec.memory,
     timeoutMs: TEST_RUN_TIMEOUT_MS,
-    // Mounted read-only; fingerprinted by metadata only (a Maven repository is large).
-    antiLeak: { readOnlyPaths: [M2], commandMutationMetadataOnlyPaths: [path.resolve(worktree, M2)] },
   };
   assertSafeTestPolicy(policy);
   return policy;
 }
 
 /**
- * The dependency prefetch container: network on (it downloads), but nothing inherited and no secrets, the
- * worktree read-only, and only `.nc` (the Maven cache and HOME) writable.
+ * The dependency prefetch container: its root is a scratch copy of the poms (never the worktree), the shared cache
+ * folder its only other mount (writable), network on, nothing inherited and no secrets.
  */
-export function prefetchSandboxPolicy(spec: SandboxSpec, worktree: string, dockerExecutable?: string): DockerSandboxPolicy {
-  const readOnly = readdirSync(worktree).filter((name) => name !== CACHE_DIR).sort((a, b) => a.localeCompare(b));
+export function prefetchSetup(spec: SandboxSpec, scratch: string, cacheDir: string, dockerExecutable?: string): { policy: DockerSandboxPolicy; mounts: string[] } {
   const policy: DockerSandboxPolicy = {
     mode: "docker",
     ...(dockerExecutable === undefined ? {} : { dockerExecutable }),
     image: spec.image,
-    root: worktree,
+    root: scratch,
     network: "full",
     inheritEnv: false,
     secretEnv: [],
-    env: { HOME: MAVEN_ENV["HOME"] ?? "" },
+    env: { HOME: `${CONTAINER_ROOT}/.home` },
     cpus: spec.cpus,
     memory: spec.memory,
     timeoutMs: PREFETCH_TIMEOUT_MS,
-    antiLeak: { readOnlyPaths: readOnly, commandMutationMetadataOnlyPaths: readOnly.map((n) => path.resolve(worktree, n)) },
   };
   if (policy.inheritEnv !== false || (policy.secretEnv ?? []).length > 0) {
     throw new Error("the prefetch container must not inherit the environment or receive secrets");
   }
-  return policy;
+  return { policy, mounts: bindMount(path.resolve(cacheDir), MAVEN_CACHE_MOUNT, false) };
 }
 
-export function createPrefetchSandbox(spec: SandboxSpec, worktree: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {
-  ensureCacheDir(worktree);
-  return new DockerSandbox(prefetchSandboxPolicy(spec, worktree, dockerExecutable));
+/**
+ * Omega 1.5.0's DockerSandbox mounts only its root; its execution option `verifierPolicyMountArgs` adds `docker
+ * create` mount arguments (marked internal in Omega, pinned version). Used for the shared Maven cache only.
+ */
+function dockerSandbox(policy: DockerSandboxPolicy, mounts: readonly string[]): Sandbox {
+  const execution: ConstructorParameters<typeof DockerSandbox>[1] = { verifierPolicyMountArgs: mounts };
+  return mounts.length === 0 ? new DockerSandbox(policy) : new DockerSandbox(policy, execution);
+}
+
+export function createPrefetchSandbox(spec: SandboxSpec, scratch: string, cacheDir: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {
+  const { policy, mounts } = prefetchSetup(spec, scratch, cacheDir, dockerExecutable);
+  return dockerSandbox(policy, mounts);
 }
 
 /** The repo's test command as the sandbox runs it: the image's `mvn` (./mvnw downloads Maven), always offline. */
@@ -103,63 +127,134 @@ export function offlineCommand(command: string): string {
   return mvn.split(/\s+/).includes("-o") ? mvn : `mvn -o${mvn.slice(3)}`;
 }
 
-/** sha256 of every pom.xml in the worktree (path and content), outside the cache, git and build output. */
-export function pomHash(worktree: string): string | undefined {
+/** Every pom.xml in the worktree, relative and sorted, outside our folders, git and build output; symlinks skipped. */
+function pomFiles(worktree: string): string[] {
   const skip = new Set([CACHE_DIR, ".git", "target", "node_modules"]);
   const poms: string[] = [];
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir).sort((a, b) => a.localeCompare(b))) {
       const full = path.join(dir, name);
-      if (skip.has(name)) {
+      const info = lstatSync(full);
+      if (skip.has(name) || info.isSymbolicLink()) {
         continue;
       }
-      if (statSync(full).isDirectory()) {
+      if (info.isDirectory()) {
         walk(full);
-      } else if (name === "pom.xml") {
-        poms.push(full);
+      } else if (name === "pom.xml" && info.isFile()) {
+        poms.push(path.relative(worktree, full));
       }
     }
   };
   walk(worktree);
+  return poms;
+}
+
+/** sha256 of every pom.xml in the worktree (path and content). */
+export function pomHash(worktree: string): string | undefined {
+  const poms = pomFiles(worktree);
   if (poms.length === 0) {
     return undefined;
   }
   const hash = createHash("sha256");
   for (const p of poms) {
-    hash.update(path.relative(worktree, p)).update("\0").update(readFileSync(p)).update("\0");
+    hash.update(p).update("\0").update(readFileSync(path.join(worktree, p))).update("\0");
   }
   return hash.digest("hex");
+}
+
+/** The shared Maven cache for this worktree's poms, when it exists (it is mounted read-only into test runs). */
+export function mavenCacheDir(cacheRoot: string, worktree: string): string | undefined {
+  const hash = existsSync(worktree) ? pomHash(worktree) : undefined;
+  const dir = hash === undefined ? undefined : path.join(cacheRoot, hash);
+  return dir !== undefined && existsSync(dir) ? dir : undefined;
+}
+
+/**
+ * One-time migration: an older crew's per-case cache (`.nc/m2` in the worktree) moves into the shared cache for the
+ * current pom hash. It is not marked complete: the next prefetch fills what is missing. True when it moved.
+ */
+export function migrateCaseCache(worktree: string, cacheDir: string): boolean {
+  const old = path.join(worktree, OLD_M2);
+  if (!existsSync(old)) {
+    return false;
+  }
+  mkdirSync(path.dirname(cacheDir), { recursive: true });
+  if (existsSync(cacheDir)) {
+    cpSync(old, cacheDir, { recursive: true, force: false, errorOnExist: false });
+  } else {
+    try {
+      renameSync(old, cacheDir);
+    } catch {
+      cpSync(old, cacheDir, { recursive: true });
+    }
+  }
+  rmSync(old, { recursive: true, force: true });
+  rmSync(path.join(worktree, CACHE_DIR, "prefetch.json"), { force: true });
+  return true;
+}
+
+/** A scratch folder with copies of the poms and `.mvn` settings files only (regular files, no symlinks). */
+function scratchCopy(worktree: string, scratchRoot: string, poms: readonly string[]): string {
+  mkdirSync(scratchRoot, { recursive: true });
+  const scratch = mkdtempSync(path.join(scratchRoot, "prefetch-"));
+  const configs = MVN_CONFIGS.filter((f) => existsSync(path.join(worktree, f)) && lstatSync(path.join(worktree, f)).isFile());
+  for (const rel of [...poms, ...configs]) {
+    mkdirSync(path.dirname(path.join(scratch, rel)), { recursive: true });
+    copyFileSync(path.join(worktree, rel), path.join(scratch, rel));
+  }
+  mkdirSync(path.join(scratch, ".home"));
+  return scratch;
 }
 
 export interface PrefetchResult {
   readonly status: "fetched" | "reused" | "skipped";
   readonly pomHash?: string;
+  readonly cacheDir?: string;
   readonly reason?: string;
   readonly idempotentSkip?: boolean;
 }
 
+export interface PrefetchInput {
+  readonly worktree: string;
+  /** `cache/<ws>/<repo>/m2`: one folder per pom hash under it, shared by every case of the repo. */
+  readonly cacheRoot: string;
+  /** Where per-run scratch folders go (deleted afterwards). */
+  readonly scratchRoot: string;
+  /** The prefetch container for a scratch folder and the cache folder it fills. */
+  readonly sandbox: (scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+}
+
 /**
- * Download the Maven dependencies once per pom hash (`mvn dependency:go-offline` into `.nc/m2`), so every test run
- * can be offline. A marker with the pom hash says the cache is current; a changed pom fetches again.
+ * Download the Maven dependencies once per pom hash into the shared cache (`mvn dependency:go-offline`), so every
+ * test run can be offline. The container sees only a scratch copy of the poms, never the worktree. A complete marker
+ * is written only after go-offline exits 0; a case whose cache is complete skips the prefetch.
  */
-export async function prefetchDependencies(input: { readonly sandbox: Pick<Sandbox, "run">; readonly worktree: string }): Promise<PrefetchResult> {
+export async function prefetchDependencies(input: PrefetchInput): Promise<PrefetchResult> {
+  const poms = pomFiles(input.worktree);
   const hash = pomHash(input.worktree);
   if (hash === undefined) {
     return { status: "skipped", reason: "no pom.xml: nothing to prefetch" };
   }
-  ensureCacheDir(input.worktree);
-  const marker = path.join(input.worktree, CACHE_DIR, PREFETCH_MARKER);
-  if (existsSync(marker) && (JSON.parse(readFileSync(marker, "utf8")) as { pomHash?: unknown }).pomHash === hash) {
-    return { status: "reused", pomHash: hash, idempotentSkip: true };
+  const cacheDir = path.join(input.cacheRoot, hash);
+  migrateCaseCache(input.worktree, cacheDir);
+  const marker = path.join(cacheDir, PREFETCH_COMPLETE);
+  if (existsSync(marker)) {
+    return { status: "reused", pomHash: hash, cacheDir, idempotentSkip: true };
   }
-  const command = `mvn -B -q dependency:go-offline -Dmaven.repo.local=${CONTAINER_ROOT}/${M2}`;
-  const result = await input.sandbox.run({ command: "sh", args: ["-c", command], timeoutMs: PREFETCH_TIMEOUT_MS });
-  if (result.exitCode !== 0) {
-    throw new Error(`dependency prefetch failed (exit ${result.exitCode}): ${lastLines(`${result.stdout}\n${result.stderr}`, 5)}`);
+  mkdirSync(cacheDir, { recursive: true });
+  const scratch = scratchCopy(input.worktree, input.scratchRoot, poms);
+  try {
+    const command = `mvn -B -q dependency:go-offline -Dmaven.repo.local=${MAVEN_CACHE_MOUNT}`;
+    const result = await input.sandbox(scratch, cacheDir).run({ command: "sh", args: ["-c", command], timeoutMs: PREFETCH_TIMEOUT_MS });
+    if (result.exitCode !== 0) {
+      throw new Error(`dependency prefetch failed (exit ${result.exitCode}): ${lastLines(`${result.stdout}\n${result.stderr}`, 5)}`);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-  writeFileSync(`${marker}.tmp`, `${JSON.stringify({ pomHash: hash })}\n`);
+  writeFileSync(`${marker}.tmp`, `${JSON.stringify({ pomHash: hash, at: new Date().toISOString() })}\n`);
   renameSync(`${marker}.tmp`, marker);
-  return { status: "fetched", pomHash: hash };
+  return { status: "fetched", pomHash: hash, cacheDir };
 }
 
 /** The last `n` non-empty lines of an output. */
@@ -178,9 +273,14 @@ export function assertSafeTestPolicy(policy: DockerSandboxPolicy): void {
 }
 
 /** The test container, run by the docker binary at an absolute path (never looked up on PATH). */
-export function createTestSandbox(spec: SandboxSpec, worktree: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {
+export function createTestSandbox(
+  spec: SandboxSpec,
+  worktree: string,
+  dockerExecutable: string = requireDocker(dockerBinary()),
+  mavenCache?: string,
+): Sandbox {
   ensureCacheDir(worktree);
-  return new DockerSandbox(testSandboxPolicy(spec, worktree, dockerExecutable));
+  return dockerSandbox(testSandboxPolicy(spec, worktree, dockerExecutable, mavenCache), testSandboxMounts(mavenCache));
 }
 
 /** Run the repo's test command once in the sandbox and record the exact failing tests. */

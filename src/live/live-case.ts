@@ -41,9 +41,9 @@ export interface LiveAdapters {
   /** The git remote of a target repo. */
   readonly remoteUrl: (repo: string) => string;
   /** The no-network build and test container. */
-  readonly sandbox: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
-  /** The dependency prefetch container (network on, no secrets, worktree read-only). */
-  readonly prefetchSandbox?: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
+  readonly sandbox: (spec: SandboxSpec, worktree: string, mavenCache?: string) => Pick<Sandbox, "run">;
+  /** The dependency prefetch container (network on, no secrets, a scratch copy of the poms, never the worktree). */
+  readonly prefetchSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
   readonly tirion: (options: FixerRunOptions) => Promise<FixerRun>;
   readonly gitleaks: (mirror: string, baseSha: string, headSha: string) => Promise<readonly LeakFinding[]>;
   readonly sonarMcp: SonarMcpRunner;
@@ -72,8 +72,8 @@ export function realAdapters(env: Env = process.env): LiveAdapters {
     run: runCommand,
     fetchImpl: fetch,
     remoteUrl: (repo) => `https://github.com/${repo}.git`,
-    sandbox: (spec, worktree) => createTestSandbox(spec, worktree, requireDocker(binary)),
-    prefetchSandbox: (spec, worktree) => createPrefetchSandbox(spec, worktree, requireDocker(binary)),
+    sandbox: (spec, worktree, mavenCache) => createTestSandbox(spec, worktree, requireDocker(binary), mavenCache),
+    prefetchSandbox: (spec, scratch, cacheDir) => createPrefetchSandbox(spec, scratch, cacheDir, requireDocker(binary)),
     dockerBinary: binary,
     tirion: runTirion,
     gitleaks: (mirror, base, head) => runGitleaks(mirror, base, head),
@@ -218,6 +218,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     sandboxSpec: ready.sandboxSpec, testCommand: ready.testCommand, sandbox: adapters.sandbox, tirion: adapters.tirion,
     ...(adapters.docker === undefined ? {} : { docker: adapters.docker }),
     ...(adapters.prefetchSandbox === undefined ? {} : { prefetchSandbox: adapters.prefetchSandbox }),
+    mavenCacheRoot: paths.mavenCache(ws.id, repo.name), mavenScratchRoot: paths.mavenScratch(ws.id, repo.name),
     tirionOptions: tirionOptionsOf(paths, ws, adapters),
     ...sonarOf(repo, sonarToken, adapters),
     fetchImpl: adapters.fetchImpl, sleep: adapters.sleep,

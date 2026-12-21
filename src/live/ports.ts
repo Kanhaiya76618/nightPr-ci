@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
 import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import type { Lesson } from "../memory/lessons.js";
-import { prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
+import { mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
 import type { DockerRun } from "../witness/witness.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
@@ -32,9 +32,12 @@ export interface LivePortsInput {
   readonly sentinel: SentinelPorts;
   readonly sandboxSpec: SandboxSpec;
   readonly testCommand: string;
-  readonly sandbox: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
-  /** The dependency prefetch container (network on, worktree read-only); unset: no prefetch. */
-  readonly prefetchSandbox?: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
+  readonly sandbox: (spec: SandboxSpec, worktree: string, mavenCache?: string) => Pick<Sandbox, "run">;
+  /** The dependency prefetch container (network on; a scratch copy of the poms and the cache); unset: no prefetch. */
+  readonly prefetchSandbox?: (spec: SandboxSpec, scratch: string, cacheDir: string) => Pick<Sandbox, "run">;
+  /** `cache/<ws>/<repo>/m2` and the prefetch's scratch folders. */
+  readonly mavenCacheRoot: string;
+  readonly mavenScratchRoot: string;
   /** The docker CLI: on a takeover, finds and removes a dead worker's leftover sandbox containers. */
   readonly docker?: DockerRun;
   readonly tirion: (options: FixerRunOptions) => Promise<FixerRun>;
@@ -61,7 +64,8 @@ export function livePorts(input: LivePortsInput): CasePorts {
   const tests = async (): Promise<TestRun> => {
     // Who runs the sandbox, written before Omega's lease: what a takeover checks before clearing a stale one.
     recordSandboxOwner(input.caseDir, input.worktree);
-    const { run, output } = await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree), input.testCommand);
+    const cache = mavenCacheDir(input.mavenCacheRoot, input.worktree);
+    const { run, output } = await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree, cache), input.testCommand);
     if (run.exitCode !== 0 && !existsSync(excerptFile)) {
       mkdirSync(input.caseDir, { recursive: true });
       writeFileSync(excerptFile, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
@@ -74,7 +78,10 @@ export function livePorts(input: LivePortsInput): CasePorts {
     sentinel: input.sentinel,
     runTests: tests,
     ...(prefetchSandbox === undefined ? {} : {
-      prefetch: () => prefetchDependencies({ sandbox: prefetchSandbox(input.sandboxSpec, input.worktree), worktree: input.worktree }),
+      prefetch: () => prefetchDependencies({
+        worktree: input.worktree, cacheRoot: input.mavenCacheRoot, scratchRoot: input.mavenScratchRoot,
+        sandbox: (scratch, cacheDir) => prefetchSandbox(input.sandboxSpec, scratch, cacheDir),
+      }),
     }),
     recoverSandbox: () => recoverStaleSandbox({
       worktree: input.worktree, caseDir: input.caseDir, ...(input.docker === undefined ? {} : { docker: input.docker }),

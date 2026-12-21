@@ -10,7 +10,7 @@ import { proveLead } from "../hunt/prove.js";
 import type { NightLog } from "../log/night-log.js";
 import type { Lesson } from "../memory/lessons.js";
 import { packageRoot, type Paths } from "../paths.js";
-import { runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
+import { mavenCacheDir, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import type { CasePayload } from "../schemas/case.js";
 import type { WorkspaceConfig } from "../schemas/config.js";
 import type { CasePorts } from "../stages/context.js";
@@ -42,7 +42,7 @@ export interface HuntWitnessInput {
   readonly headSha: string;
   readonly sandboxSpec: SandboxSpec;
   readonly testCommand: string;
-  readonly sandbox: (spec: SandboxSpec, worktree: string) => Pick<Sandbox, "run">;
+  readonly sandbox: (spec: SandboxSpec, worktree: string, mavenCache?: string) => Pick<Sandbox, "run">;
   readonly tirion: (options: FixerRunOptions) => Promise<FixerRun>;
   readonly tirionOptions: Omit<FixerRunOptions, "worktree" | "caseDir" | "task">;
   readonly policy: GuardPolicy;
@@ -81,7 +81,7 @@ function huntPort(input: HuntWitnessInput, prNumber: number | undefined): NonNul
         await commitWorktree(input.worktree, `test: NightCrawler proof for ${lead.file}`);
         return readChangeSet(input.worktree, input.headSha);
       },
-      runTests: () => runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree), input.testCommand),
+      runTests: () => runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree, cacheOf(input, input.worktree)), input.testCommand),
       readFile: async (file) => {
         const full = path.join(input.worktree, file);
         return existsSync(full) ? readFileSync(full, "utf8") : undefined;
@@ -148,6 +148,11 @@ function witnessPort(input: HuntWitnessInput): CasePorts["witness"] {
   };
 }
 
+/** The repo's shared Maven cache for this worktree's poms, when the prefetch filled it. */
+function cacheOf(input: HuntWitnessInput, worktree: string): string | undefined {
+  return mavenCacheDir(input.paths.mavenCache(input.ws.id, input.repo.name), worktree);
+}
+
 /** Build the app once per commit in the no-network sandbox; returns a reason when the build failed. */
 async function buildOnce(input: HuntWitnessInput, worktree: string, command: string | undefined): Promise<string | undefined> {
   if (command === undefined) {
@@ -158,7 +163,7 @@ async function buildOnce(input: HuntWitnessInput, worktree: string, command: str
   if (existsSync(marker)) {
     return undefined;
   }
-  const result = await input.sandbox(input.sandboxSpec, worktree).run({ command: "sh", args: ["-c", command] });
+  const result = await input.sandbox(input.sandboxSpec, worktree, cacheOf(input, worktree)).run({ command: "sh", args: ["-c", command] });
   if (result.exitCode !== 0) {
     return `the app build failed (exit ${result.exitCode}): ${`${result.stdout}\n${result.stderr}`.trim().slice(-500)}`;
   }

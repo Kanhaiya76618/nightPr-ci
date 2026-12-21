@@ -97,6 +97,14 @@ export class Paths {
   etagCache(workspaceId: string): string {
     return path.join(this.state, "etags", `${ws(workspaceId)}.json`);
   }
+  /** The repo's shared Maven cache: one folder per pom sha256, reused by every case with the same poms. */
+  mavenCache(workspaceId: string, repo: string): string {
+    return path.join(this.root, "cache", ws(workspaceId), IdSchema.parse(repo), "m2");
+  }
+  /** Per-run scratch folders of the dependency prefetch (a copy of the poms; deleted after each run). */
+  mavenScratch(workspaceId: string, repo: string): string {
+    return path.join(this.root, "cache", ws(workspaceId), IdSchema.parse(repo), "scratch");
+  }
   mirror(workspaceId: string, repo: string): string {
     return path.join(this.root, "cache", ws(workspaceId), "mirrors", `${IdSchema.parse(repo)}.git`);
   }
