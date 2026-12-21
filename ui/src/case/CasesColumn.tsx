@@ -50,20 +50,39 @@ export function Activity({ lines }: { readonly lines: readonly LogLine[] }) {
   );
 }
 
+/** The cases that wait for a person, each with why (e.g. it ran out of attempts, with its last error). */
+export function NeedsYou({ ws, cases }: { readonly ws: string; readonly cases: readonly CaseRow[] }) {
+  const needs = cases.filter((c) => c.status === "needs_person");
+  return (
+    <section className="needs-box" aria-label="Needs you">
+      <a className="needs-you" data-tour="needs-you" href={needs[0] === undefined ? href.home(ws) : href.case(ws, needs[0].caseId)}>
+        <span aria-hidden="true">!</span> Needs you ({needs.length})
+      </a>
+      {needs.length === 0 ? null : (
+        <ul className="needs-list">
+          {needs.map((c) => (
+            <li key={c.caseId}>
+              <a href={href.case(ws, c.caseId)}>{c.title}</a>
+              {c.needsYou === undefined ? null : <p className="needs-why">{c.needsYou}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** The left column: filter tabs, case cards, the Needs you link and the Activity log. */
 export function CasesColumn({ ws, cases, lines, selected }: { readonly ws: string; readonly cases: readonly CaseRow[] | undefined; readonly lines: readonly LogLine[]; readonly selected?: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown = (cases ?? []).filter((c) => filter === "all" || caseGroup(c) === filter);
-  const needs = (cases ?? []).filter((c) => c.status === "needs_person");
   return (
     <nav className="cases-col" aria-label="Cases" data-tour="queue">
       <h2 className="col-title">Cases</h2>
       <div className="filters" role="group" aria-label="Filter cases">
         {FILTERS.map((f) => <button key={f.id} type="button" className="filter" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}
       </div>
-      <a className="needs-you" data-tour="needs-you" href={needs[0] === undefined ? href.home(ws) : href.case(ws, needs[0].caseId)}>
-        <span aria-hidden="true">!</span> Needs you ({needs.length})
-      </a>
+      <NeedsYou ws={ws} cases={cases ?? []} />
       {cases === undefined ? <Skeleton rows={4} /> : <CaseCards ws={ws} cases={shown} {...(selected === undefined ? {} : { selected })} />}
       <Activity lines={lines} />
     </nav>

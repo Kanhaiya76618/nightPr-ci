@@ -69,6 +69,10 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 .filters { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.6rem; }
 .filter { font: inherit; font-size: 0.82rem; padding: 0.2rem 0.6rem; border-radius: 1rem; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
 .filter[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: var(--accent); }
+.needs-box { margin-bottom: 8px; }
+.needs-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.needs-list li { padding: 4px 8px; border-left: 2px solid var(--working); }
+.needs-why { margin: 2px 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .needs-you { display: inline-flex; gap: 0.35rem; align-items: center; margin-bottom: 0.6rem; color: var(--working); font-weight: 600; text-decoration: none; padding: 0.15rem 0.5rem; border: 2px solid var(--working); border-radius: 4px; }
 .case-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.4rem; }
 .case-item { display: grid; gap: 0.25rem; padding: 0.55rem 0.6rem; border-radius: 6px; border: 1px solid var(--border); background: var(--raised); text-decoration: none; }

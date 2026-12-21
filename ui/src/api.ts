@@ -35,6 +35,8 @@ export interface CaseRow {
   readonly attempt?: number;
   readonly maxAttempts?: number;
   readonly model?: string;
+  /** Why the case waits for a person (e.g. it ran out of attempts, with its last error). */
+  readonly needsYou?: string;
 }
 
 export interface Narration extends CrewEvent {
