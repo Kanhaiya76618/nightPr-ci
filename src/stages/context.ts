@@ -81,6 +81,8 @@ export interface CaseContext {
   readonly audit: OmegaAuditLogStore;
   readonly policy: GuardPolicy;
   readonly flags: CaseFlags;
+  /** Ask the Detective once more: its invalid answer and the validation error in, a new answer out. */
+  readonly askDetective?: (answer: string, error: string) => Promise<string>;
   /** True when this run continues a checkpoint written before a crash or stop. */
   readonly resumed: boolean;
 }

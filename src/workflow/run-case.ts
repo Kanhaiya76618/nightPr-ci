@@ -20,8 +20,11 @@ import { openLessonStore, recallLessons } from "../memory/lessons.js";
 import type { CasePayload } from "../schemas/case.js";
 import { STAGE_AGENT, type CaseContext, type CasePorts } from "../stages/context.js";
 import type { GithubPort } from "../tools/github-port.js";
-import { DETECTIVE_TOOLS, REPLAY_DETECTIVE_MODEL, caseWorkflow, detectiveSpec, stageTools } from "./case-workflow.js";
-import { isFinished, isSavedPhase, loadCheckpoint, resumeMessage, saveCheckpoint, stageOf, type SavedCheckpoint } from "./checkpoint.js";
+import { parseDiagnosis } from "../stages/fix-stages.js";
+import { DETECTIVE_INSTRUCTIONS, DETECTIVE_TOOLS, REPLAY_DETECTIVE_MODEL, caseWorkflow, detectiveSpec, stageTools } from "./case-workflow.js";
+import {
+  isFinished, isSavedPhase, loadCheckpoint, resumeMessage, rewindCheckpoint, saveCheckpoint, stageOf, type SavedCheckpoint,
+} from "./checkpoint.js";
 
 /** Guard policy when a repo sets none (SPEC §8 defaults; Maven test layout). */
 export const DEFAULT_GUARD_POLICY: GuardPolicy = {
@@ -60,14 +63,14 @@ export interface CaseOutcome {
 export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<CaseOutcome> {
   const { workspaceId, caseId } = payload;
   const file = deps.paths.checkpoint(workspaceId, caseId);
-  const saved = loadCheckpoint(file);
+  const saved = withoutInvalidAnswer(file, loadCheckpoint(file), deps.log, caseId);
   if (saved !== undefined && isFinished(saved.checkpoint)) {
     deps.log.write({ caseId, agent: "worker", event: "case.already_finished", idempotentSkip: true, resumed: true });
     return { status: "succeeded" };
   }
-  const ctx = buildContext(payload, deps, saved);
-  const message = saved === undefined ? undefined : await announceResume(ctx, saved, deps.announce);
   const provider = detectiveProvider(deps);
+  const ctx: CaseContext = { ...buildContext(payload, deps, saved), askDetective: askDetective(provider) };
+  const message = saved === undefined ? undefined : await announceResume(ctx, saved, deps.announce);
   const detective = detectiveSpec(provider.id);
   const runner = new AgentWorkflowRunner({
     runtime: caseRuntime(ctx, provider),
@@ -85,6 +88,56 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
     ? await runner.run(workflow, input)
     : await runner.resume(workflow, input, { checkpoint: saved.checkpoint });
   return settle(ctx, out, message, deps.drain);
+}
+
+/**
+ * A saved Detective answer that failed validation is not reused: the checkpoint goes back to just before
+ * Investigate, so the next attempt asks the model again (instead of failing the same way in milliseconds).
+ */
+function withoutInvalidAnswer(file: string, saved: SavedCheckpoint | undefined, log: NightLog, caseId: string): SavedCheckpoint | undefined {
+  const nodes = saved?.checkpoint.state["nodes"];
+  const node = typeof nodes === "object" && nodes !== null && !Array.isArray(nodes) ? nodes["investigate"] : undefined;
+  if (saved === undefined || typeof node !== "object" || node === null || Array.isArray(node) || saved.checkpoint.completedNodeIds.includes("bisect")) {
+    return saved;
+  }
+  const content = node["content"];
+  try {
+    parseDiagnosis(typeof content === "string" ? content : JSON.stringify(content));
+    return saved;
+  } catch (error) {
+    const back = rewindCheckpoint(saved, "investigate");
+    if (back !== undefined) {
+      saveCheckpoint(file, back);
+    }
+    log.write({
+      caseId, agent: "Detective", stage: "investigate", step: "detective", event: "step.retried", resumed: true,
+      detail: `the saved answer failed validation (${error instanceof Error ? error.message : String(error)}); asking the Detective again`,
+    });
+    return back;
+  }
+}
+
+function textOf(content: string | readonly { readonly type: string; readonly text?: string }[] | undefined): string {
+  if (content === undefined || typeof content === "string") {
+    return content ?? "";
+  }
+  return content.map((p) => (p.type === "text" ? p.text ?? "" : "")).join("");
+}
+
+/** One repair ask: the Detective's invalid answer and the validation error, with the same output schema. */
+function askDetective(provider: ModelProvider): (answer: string, error: string) => Promise<string> {
+  return async (answer, error) => {
+    const response = await provider.generate({
+      agent: detectiveSpec(provider.id),
+      messages: [
+        { role: "system", content: DETECTIVE_INSTRUCTIONS },
+        { role: "user", content: `Your answer was:\n${answer}\n\nIt was refused: ${error}\nReply with one valid JSON object only.` },
+      ],
+      tools: [],
+      modalities: ["text"],
+    });
+    return textOf(response.content as Parameters<typeof textOf>[0]);
+  };
 }
 
 /** Replay: Omega's scripted model answering with the recorded diagnosis. Live: the provider passed in. */

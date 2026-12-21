@@ -79,7 +79,7 @@ export function realAdapters(env: Env = process.env): LiveAdapters {
     gitleaks: (mirror, base, head) => runGitleaks(mirror, base, head),
     sonarMcp: withSonarMcp,
     ...("path" in binary ? { docker: dockerRunner(binary.path) } : {}),
-    detective: (model, apiKey) => createProviderFromModel(model, { apiKey }),
+    detective: (model, apiKey) => createProviderFromModel(model, { apiKey, nativeStructuredOutput: true }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     ...(image === undefined ? {} : { sonarMcpImage: image }),
     ...(settings === undefined ? {} : { tirionSettingsPath: settings }),

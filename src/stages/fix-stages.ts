@@ -1,7 +1,8 @@
 import type { JsonObject } from "@future-agi/omega-core";
 import { checkChangeSet } from "../guard/rules.js";
 import { nightBisect } from "../investigate/bisect.js";
-import { ChangeSetSchema, DiagnosisSchema, type CaseKind, type Diagnosis } from "../schemas/case.js";
+import type { z } from "zod";
+import { CaseKindSchema, ChangeSetSchema, DiagnosisSchema, type CaseKind, type Diagnosis } from "../schemas/case.js";
 import { caseBranch } from "../tools/github-port.js";
 import { buildFixTask } from "../tools/tirion.js";
 import { LessonSchema, learnedFrom, lessonsForPrompt, type Lesson } from "../memory/lessons.js";
@@ -15,16 +16,85 @@ const REPORT_ONLY: ReadonlySet<CaseKind> = new Set(["flaky_test", "infra_error",
 /** Case kinds the Hunter works on (proof tests) instead of a fix. */
 export const HUNT_KINDS: ReadonlySet<CaseKind> = new Set(["pr_review", "repo_hunt"]);
 
-/** The Detective answers in JSON; anything that isn't a valid Diagnosis fails the stage. */
-export function parseDiagnosis(raw: string | undefined): Diagnosis {
-  const text = (raw ?? "").trim();
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error("the Detective's answer is not JSON");
+/**
+ * The first balanced `{...}` in a text (a ```json fence or words around it are skipped), braces inside JSON strings
+ * ignored. Scanned by hand, never with a regex. Undefined when there is none.
+ */
+export function extractJsonObject(text: string): string | undefined {
+  const start = text.indexOf("{");
+  if (start < 0) {
+    return undefined;
   }
-  return DiagnosisSchema.parse(json);
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") {
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+      }
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}" && --depth === 0) {
+      return text.slice(start, i + 1);
+    }
+  }
+  return undefined;
+}
+
+const ALLOWED_KINDS = CaseKindSchema.options.join(", ");
+
+/** Zod's issues as one plain sentence. */
+function plainIssues(error: z.ZodError): string {
+  return error.issues.map((i) => {
+    const at = i.path.join(".") || "answer";
+    return at === "classification" ? `classification must be one of ${ALLOWED_KINDS}` : `${at}: ${i.message}`;
+  }).join("; ");
+}
+
+/** The Detective's answer as a Diagnosis: plain JSON, a fenced block, or one object in text; Zod-validated. */
+export function parseDiagnosis(raw: string | undefined): Diagnosis {
+  const json = extractJsonObject(raw ?? "");
+  if (json === undefined) {
+    throw new Error("the Detective's answer has no JSON object");
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    throw new Error("the Detective's answer is not valid JSON");
+  }
+  const parsed = DiagnosisSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(`the Detective's answer is not a valid diagnosis: ${plainIssues(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
+/** The diagnosis, asking the Detective once more (a journaled activity) when its answer is invalid. */
+async function diagnose(ctx: CaseContext, raw: string | undefined): Promise<Diagnosis> {
+  try {
+    return parseDiagnosis(raw);
+  } catch (error) {
+    const first = error instanceof Error ? error.message : String(error);
+    const ask = ctx.askDetective;
+    if (ask === undefined) {
+      throw error;
+    }
+    const epoch = await runStageEpoch(ctx, "investigate", [
+      { id: "detective-repair", kind: "activity", run: async () => ({ answer: await ask(raw ?? "", first) }) },
+    ], { taskSuffix: "repair" });
+    const answer = (epoch.results["detective-repair"] as { answer?: string } | undefined)?.answer;
+    try {
+      return parseDiagnosis(answer);
+    } catch (again) {
+      throw new Error(`the Detective's answer is still not a valid diagnosis after one repair: ${again instanceof Error ? again.message : String(again)}`, { cause: again });
+    }
+  }
 }
 
 /**
@@ -32,7 +102,7 @@ export function parseDiagnosis(raw: string | undefined): Diagnosis {
  * since the last green one are known (one journaled activity per probe).
  */
 export async function investigate(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
-  const diagnosis = parseDiagnosis(optString(args["diagnosis"]));
+  const diagnosis = await diagnose(ctx, optString(args["diagnosis"]));
   narrate(ctx, "investigate", `Classified as ${diagnosis.classification}`, diagnosis.why,
     { type: "log", ref: "reproduce/test-run-1", ...(diagnosis.evidence[0] === undefined ? {} : { excerpt: diagnosis.evidence[0] }) });
   const range = ctx.ports.bisect;
