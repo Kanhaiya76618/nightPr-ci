@@ -10,6 +10,7 @@ import { buildFixTask } from "../tools/tirion.js";
 import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
 import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
+import { currentFailingOutput } from "./early-stages.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
 import { auditDiffRecheck, narrate, optString, output, requireScreened, sandboxTakeover, verdictOf, type StageArgs } from "./stage-util.js";
 import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
@@ -166,7 +167,7 @@ function feedbackOf(gates: readonly GateResult[], failingTests: string): string 
 async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: string): Promise<ChangeSet | undefined> {
   const task = buildFixTask({
     title: ctx.payload.title, kind: ctx.payload.kind, why: "see the verification evidence", evidence: [],
-    failingOutput: ctx.ports.failingOutput, feedback,
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback,
   });
   const epoch = await runStageEpoch(ctx, "verify", [
     {

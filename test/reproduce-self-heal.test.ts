@@ -115,11 +115,11 @@ describe("fetching the missing artifacts", () => {
 });
 
 describe("live ports", () => {
-  it("wire the prefetch with its offline check and the self-heal fetch; a run with test results replaces a could-not-run excerpt", async () => {
+  it("wire the prefetch with its offline check and the self-heal fetch; each failing run carries its own excerpt, no file", async () => {
     const tmp = (): string => mkdtempSync(path.join(tmpdir(), "nc-heal-ports-"));
     const worktree = tmp();
     writeFileSync(path.join(worktree, "pom.xml"), "<project/>");
-    const outputs = [OFFLINE_MISSING, `${OFFLINE_MISSING}\nsecond`, SUREFIRE_FAIL, OFFLINE_MISSING];
+    const outputs = [OFFLINE_MISSING, SUREFIRE_FAIL];
     const networks: string[] = [];
     const answering = (network: string) => () => ({
       run: async () => {
@@ -127,8 +127,9 @@ describe("live ports", () => {
         return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
       },
     });
+    const caseDir = tmp();
     const input = {
-      worktree, caseDir: tmp(), sandboxSpec: { image: "maven", cpus: 1, memory: "1g" }, testCommand: "mvn test",
+      worktree, caseDir, sandboxSpec: { image: "maven", cpus: 1, memory: "1g" }, testCommand: "mvn test",
       sandbox: () => ({ run: async () => ({ exitCode: 1, stdout: outputs.shift() ?? "", stderr: "", timedOut: false }) }),
       prefetchSandbox: answering("full"), prefetchCheckSandbox: answering("none"),
       mavenCacheRoot: tmp(), mavenScratchRoot: tmp(),
@@ -138,13 +139,12 @@ describe("live ports", () => {
     expect(networks).toEqual(["full", "none"]);
     expect(await ports.fetchArtifacts?.(["net.bytebuddy:byte-buddy:1.14.19"]))
       .toEqual({ fetched: ["net.bytebuddy:byte-buddy:1.14.19"], alreadyPresent: [], failed: [] });
-    expect((await ports.runTests(1)).missingArtifacts).toContain("net.bytebuddy:byte-buddy:1.14.19");
-    await ports.runTests(1);
-    expect(ports.failingOutput).toContain("in offline mode");
-    expect(ports.failingOutput).not.toContain("second");
-    await ports.runTests(1);
-    await ports.runTests(2);
-    expect(ports.failingOutput).toContain("OwnerControllerTests.testShowOwner");
+    const missing = await ports.runTests(1);
+    expect(missing.missingArtifacts).toContain("net.bytebuddy:byte-buddy:1.14.19");
+    expect(missing.excerpt).toContain("in offline mode");
+    expect((await ports.runTests(1)).excerpt).toContain("OwnerControllerTests.testShowOwner");
+    expect(ports.failingOutput).toBe("");
+    expect(existsSync(path.join(caseDir, "failing-output.txt"))).toBe(false);
     expect(livePorts({ ...input, prefetchCheckSandbox: undefined } as unknown as LivePortsInput).prefetch).toBeUndefined();
   });
 });

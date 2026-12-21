@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
-import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import type { Lesson } from "../memory/lessons.js";
 import { fetchMissingArtifacts } from "../reproduce/maven-deps.js";
-import { couldNotRun, mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
+import { mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
 import type { DockerRun } from "../witness/witness.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
@@ -61,31 +60,6 @@ export interface LivePortsInput {
   readonly commitMessage: string;
 }
 
-/** Marks the failing-output excerpt as one of a run that could not run: a later run with test results replaces it. */
-const COULD_NOT_RUN_MARK = `${FAILING_OUTPUT_FILE}.could-not-run`;
-
-/**
- * Keep the first failing run's output. An excerpt of a run that could not run (missing artifacts, before self-heal)
- * gives way to the first run that ran tests, so the Detective reads the real failure.
- */
-function keepExcerpt(caseDir: string, run: TestRun, output: string): void {
-  const excerptFile = path.join(caseDir, FAILING_OUTPUT_FILE);
-  const mark = path.join(caseDir, COULD_NOT_RUN_MARK);
-  if (run.exitCode === 0 || (existsSync(excerptFile) && !existsSync(mark))) {
-    return;
-  }
-  if (existsSync(excerptFile) && couldNotRun(run)) {
-    return;
-  }
-  mkdirSync(caseDir, { recursive: true });
-  writeFileSync(excerptFile, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
-  if (couldNotRun(run)) {
-    writeFileSync(mark, "");
-  } else {
-    rmSync(mark, { force: true });
-  }
-}
-
 /** The prefetch and self-heal ports, when both prefetch containers are set. */
 function mavenPorts(input: LivePortsInput): Pick<CasePorts, "prefetch" | "fetchArtifacts"> {
   const { prefetchSandbox, prefetchCheckSandbox } = input;
@@ -103,14 +77,12 @@ function mavenPorts(input: LivePortsInput): Pick<CasePorts, "prefetch" | "fetchA
 }
 
 export function livePorts(input: LivePortsInput): CasePorts {
-  const excerptFile = path.join(input.caseDir, FAILING_OUTPUT_FILE);
   const tests = async (): Promise<TestRun> => {
     // Who runs the sandbox, written before Omega's lease: what a takeover checks before clearing a stale one.
     recordSandboxOwner(input.caseDir, input.worktree);
     const cache = mavenCacheDir(input.mavenCacheRoot, input.worktree);
-    const { run, output } = await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree, cache), input.testCommand);
-    keepExcerpt(input.caseDir, run, output);
-    return run;
+    // A failing run carries its trimmed output (`excerpt`); Reproduce writes this attempt's failing-output.txt from it.
+    return (await runTestsWithOutput(input.sandbox(input.sandboxSpec, input.worktree, cache), input.testCommand)).run;
   };
   return {
     screenInput: input.screenInput,
@@ -121,9 +93,8 @@ export function livePorts(input: LivePortsInput): CasePorts {
     recoverSandbox: () => recoverStaleSandbox({
       worktree: input.worktree, caseDir: input.caseDir, ...(input.docker === undefined ? {} : { docker: input.docker }),
     }),
-    get failingOutput(): string {
-      return existsSync(excerptFile) ? readFileSync(excerptFile, "utf8") : "";
-    },
+    // Live runs carry their own excerpt; never fall back to a file an earlier attempt wrote.
+    failingOutput: "",
     // Night Bisect needs a known green commit; live cases don't have one yet, so Investigate skips it.
     probe: async (sha) => {
       throw new Error(`no live bisect probe for ${sha}`);

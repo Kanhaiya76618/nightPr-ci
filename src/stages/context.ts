@@ -27,6 +27,7 @@ export interface CasePorts {
   readonly sentinel: SentinelPorts;
   /** Build + tests, run `n` (1-based), in the no-network sandbox. */
   readonly runTests: (n: number) => Promise<TestRun>;
+  /** A recording's failing output, for recorded runs that carry no excerpt of their own (live: ""). */
   readonly failingOutput: string;
   /** Download the build's dependencies once per pom hash (its own container, with network), so test runs are offline. */
   readonly prefetch?: () => Promise<PrefetchResult>;

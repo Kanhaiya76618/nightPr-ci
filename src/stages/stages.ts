@@ -9,7 +9,7 @@ import { runStageEpoch, type StageStep } from "./stage-epoch.js";
 import { narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
 
 export { change, investigate } from "./fix-stages.js";
-export { reproduce, screen, trigger } from "./early-stages.js";
+export { currentFailingOutput, reproduce, screen, trigger } from "./early-stages.js";
 export { verify } from "./verify-stage.js";
 export type { StageArgs } from "./stage-util.js";
 

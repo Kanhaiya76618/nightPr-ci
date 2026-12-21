@@ -87,6 +87,10 @@ export const DOCTOR_COMMAND_TIMEOUT_MS = 10_000;
 export const GIT_FETCH_TIMEOUT_MS = 5 * 60_000;
 export const REGISTRY_TIMEOUT_MS = 15_000;
 export const FAILING_OUTPUT_MAX_CHARS = 8_000;
+/** Failing output kept for the Detective: lines after a Surefire failure header (assertion message, first frames). */
+export const FAILURE_BLOCK_LINES = 8;
+/** Stack frames kept right after an assertion message. */
+export const FAILURE_BLOCK_FRAMES = 2;
 /** The failing-output excerpt's file name in the case folder. */
 export const FAILING_OUTPUT_FILE = "failing-output.txt";
 

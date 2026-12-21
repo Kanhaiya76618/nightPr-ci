@@ -1,15 +1,15 @@
 import type { JsonObject, JsonValue } from "@future-agi/omega-core";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FAILING_OUTPUT_FILE, FAILING_OUTPUT_MAX_CHARS, TEST_RUNS } from "../constants.js";
+import { FAILING_OUTPUT_FILE, TEST_RUNS } from "../constants.js";
+import { readFailingOutput, removeFailingOutput, trimFailingOutput, writeFailingOutput } from "../reproduce/failing-output.js";
 import { classifyRuns } from "../reproduce/reproducer.js";
 import { healedRun, healStepId, SELF_HEAL_ROUNDS, selfHealRound } from "../reproduce/self-heal.js";
-import { TestRunSchema } from "../schemas/case.js";
+import { TestRunSchema, type TestRun } from "../schemas/case.js";
 import { CHECK_RUNNERS, SENTINEL_CHECKS, screenResult } from "../sentinel/screen.js";
 import type { SentinelFinding } from "../sentinel/types.js";
 import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
 import type { CaseContext } from "./context.js";
-import { runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
+import { latestEpochId, runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
 import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
 
 export async function trigger(ctx: CaseContext): Promise<JsonObject> {
@@ -65,28 +65,44 @@ function toJson(f: SentinelFinding): JsonValue {
 }
 
 /** No test ran: Needs you as an infra_error, with the last output lines as the reason. */
-function couldNotRun(ctx: CaseContext, epoch: StageEpoch, reason: string): JsonObject {
+function couldNotRun(ctx: CaseContext, epoch: StageEpoch & { readonly epochId: string }, reason: string, runs: readonly TestRun[]): JsonObject {
   const why = `infra_error: the tests could not run (no test results). Last output:\n${reason}`;
   narrate(ctx, "reproduce", "Reproduce: the tests could not run", why, "reproduce/test-run-1");
   ctx.log.write({ caseId: ctx.payload.caseId, agent: "Reproducer", stage: "reproduce", event: "case.needs_person", detail: why });
-  saveFailingOutput(ctx, true);
+  saveFailingOutput(ctx, epoch.epochId, runs);
   return output("reproduce", "needs_person", why, epoch, {
     outcome: "could_not_run", classification: "infra_error", route: "deliver", failingTests: [], flakyTests: [], excerpt: reason,
   });
 }
 
+function failingOutputFile(ctx: CaseContext): string {
+  return path.join(ctx.paths.caseDir(ctx.payload.workspaceId, ctx.payload.caseId), FAILING_OUTPUT_FILE);
+}
+
 /**
- * The failing test output, kept in the case folder for the case page's log (`GET /cases/:id/output`). Live ports
- * already write it on the first failing run; a recorded case writes its recording's excerpt. Never overwritten.
+ * This attempt's failing output, written fresh to the case folder (the Detective's tool and the case page read it):
+ * the first failing run's excerpt (a recorded run without one: the recording's excerpt). A passing attempt removes
+ * the file, so no earlier attempt's output stays behind. Returns what was written ("" when nothing failed).
  */
-function saveFailingOutput(ctx: CaseContext, failed: boolean): void {
-  const file = path.join(ctx.paths.caseDir(ctx.payload.workspaceId, ctx.payload.caseId), FAILING_OUTPUT_FILE);
-  const output = failed ? ctx.ports.failingOutput : "";
-  if (output === "" || existsSync(file)) {
-    return;
+function saveFailingOutput(ctx: CaseContext, attempt: string, runs: readonly TestRun[]): string {
+  const file = failingOutputFile(ctx);
+  const first = runs.find((r) => r.exitCode !== 0);
+  const text = first === undefined ? "" : first.excerpt ?? trimFailingOutput(ctx.ports.failingOutput || (first.reason ?? ""));
+  if (first === undefined) {
+    removeFailingOutput(file);
+  } else {
+    writeFailingOutput(file, attempt, text);
   }
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, output.slice(-FAILING_OUTPUT_MAX_CHARS), "utf8");
+  return text;
+}
+
+/**
+ * The failing output of the current Reproduce attempt; undefined when the file is missing or belongs to another
+ * attempt (an older run's text is never handed on).
+ */
+export async function currentFailingOutput(ctx: CaseContext): Promise<string | undefined> {
+  const attempt = await latestEpochId(ctx, "reproduce");
+  return attempt === undefined ? undefined : readFailingOutput(failingOutputFile(ctx), attempt);
 }
 
 /**
@@ -108,14 +124,14 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
   const runs = testSteps.map((s, i) => (i === 0 ? healedRun(epoch.results, healRounds) : TestRunSchema.parse(epoch.results[s.id])));
   const c = classifyRuns(runs);
   if (c.outcome === "could_not_run") {
-    return couldNotRun(ctx, epoch, c.reason ?? "no test results");
+    return couldNotRun(ctx, epoch, c.reason ?? "no test results", runs);
   }
   const failed = runs.filter((r) => r.exitCode !== 0).length;
   const why = c.outcome === "passed"
     ? `could not reproduce: ${runs.length} of ${runs.length} runs passed`
     : `${failed} of ${runs.length} runs failed${c.outcome === "flaky" ? `; flaky: ${c.flakyTests.join(", ")}` : ""}`;
   narrate(ctx, "reproduce", `Reproduce: ${c.outcome}`, why, "reproduce/test-run-1");
-  saveFailingOutput(ctx, failed > 0);
+  const excerpt = saveFailingOutput(ctx, epoch.epochId, runs);
   // A PR under review, or a repo hunt on a green branch, goes on to the Hunter when its tests pass; any other passing case is done.
   const hunting = (ctx.payload.kind === "pr_review" || ctx.payload.kind === "repo_hunt") && ctx.ports.hunt !== undefined;
   return output("reproduce", "done", why, epoch, {
@@ -123,7 +139,7 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
     route: c.outcome === "passed" && !hunting ? "deliver" : "investigate",
     failingTests: [...c.failingTests],
     flakyTests: [...c.flakyTests],
-    excerpt: ctx.ports.failingOutput,
+    excerpt,
   });
 }
 

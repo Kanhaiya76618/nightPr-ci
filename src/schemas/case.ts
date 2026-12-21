@@ -78,6 +78,8 @@ export const TestRunSchema = z.strictObject({
   reason: z.string().optional(),
   /** When no test ran: the artifacts the offline build said it was missing, `g:a:v[:type[:classifier]]` (self-heal fetches them). */
   missingArtifacts: z.array(z.string()).optional(),
+  /** A failing run: the useful part of its output (Surefire summary and failure blocks), for failing-output.txt. */
+  excerpt: z.string().optional(),
 });
 export type TestRun = z.infer<typeof TestRunSchema>;
 

@@ -8,6 +8,7 @@ import { PREFETCH_TIMEOUT_MS, REPRODUCE_REASON_LINES, TEST_RUN_TIMEOUT_MS } from
 import { dockerBinary, requireDocker } from "../config/docker.js";
 import type { TestRun } from "../schemas/case.js";
 import { parseMissingArtifacts } from "./coordinates.js";
+import { trimFailingOutput } from "./failing-output.js";
 
 export type { TestRun } from "../schemas/case.js";
 
@@ -364,6 +365,7 @@ export async function runTestsWithOutput(sandbox: Pick<Sandbox, "run">, command:
       exitCode: result.exitCode, failingTests, durationMs: Date.now() - started, timedOut: result.timedOut, ranTests,
       ...(couldNotRun ? { reason: lastLines(output) } : {}),
       ...(missing.length > 0 ? { missingArtifacts: missing } : {}),
+      ...(result.exitCode === 0 ? {} : { excerpt: trimFailingOutput(output) }),
     },
     output,
   };

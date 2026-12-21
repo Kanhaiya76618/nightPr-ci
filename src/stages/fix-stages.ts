@@ -7,6 +7,7 @@ import { caseBranch } from "../tools/github-port.js";
 import { buildFixTask } from "../tools/tirion.js";
 import { LessonSchema, learnedFrom, lessonsForPrompt, type Lesson } from "../memory/lessons.js";
 import type { CaseContext } from "./context.js";
+import { currentFailingOutput } from "./early-stages.js";
 import { huntPr } from "./hunt-stage.js";
 import { runStageEpoch } from "./stage-epoch.js";
 import { auditDiffRecheck, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
@@ -144,7 +145,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const lessons = await recallFor(ctx, `${diagnosis.why} ${(culprit?.files ?? []).join(" ")}`);
   const task = buildFixTask({
     title: ctx.payload.title, kind: ctx.payload.kind, why: diagnosis.why, evidence: diagnosis.evidence,
-    failingOutput: ctx.ports.failingOutput, ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons),
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons),
   });
   const epoch = await runStageEpoch(ctx, "change", [
     {

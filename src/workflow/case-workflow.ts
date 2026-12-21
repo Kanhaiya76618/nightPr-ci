@@ -13,7 +13,8 @@ import {
 } from "@future-agi/omega-core";
 import { CaseKindSchema } from "../schemas/case.js";
 import type { CaseContext } from "../stages/context.js";
-import { change, deliver, investigate, reproduce, screen, trigger, verify, type StageArgs } from "../stages/stages.js";
+import { change, currentFailingOutput, deliver, investigate, reproduce, screen, trigger, verify, type StageArgs } from "../stages/stages.js";
+import { NO_OUTPUT_FOR_ATTEMPT } from "../reproduce/failing-output.js";
 
 export const CASE_WORKFLOW_ID = "nightcrawler-case";
 /** Provider id of the Detective's model in replay mode (Omega's scripted model with the recorded answer). */
@@ -145,7 +146,8 @@ export function stageTools(ctx: CaseContext): ToolDefinition[] {
       inputSchema: { type: "object", properties: {} },
       annotations: { readOnly: true },
       mutating: false,
-      execute: async (): Promise<JsonValue> => ctx.ports.failingOutput,
+      // Only the current Reproduce attempt's output: an older attempt's text would mislead the diagnosis.
+      execute: async (): Promise<JsonValue> => (await currentFailingOutput(ctx)) ?? NO_OUTPUT_FOR_ATTEMPT,
     },
   ];
 }

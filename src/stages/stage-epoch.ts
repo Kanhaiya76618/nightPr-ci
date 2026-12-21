@@ -20,6 +20,8 @@ export interface StageStep {
 }
 
 export interface StageEpoch {
+  /** The journal epoch this attempt of the stage ran in (`attempt-1`, `attempt-1~2`, `attempt-1@restart-1`, ...). */
+  readonly epochId?: string;
   readonly results: Readonly<Record<string, JsonValue>>;
   readonly steps: number;
   readonly replayed: number;
@@ -52,15 +54,12 @@ export async function runStageEpoch(
   stage: StageName,
   steps: readonly StageStep[],
   options: StageEpochOptions = {},
-): Promise<StageEpoch> {
+): Promise<StageEpoch & { readonly epochId: string }> {
   const { workspaceId, caseId } = ctx.payload;
   const base = stageTaskId(workspaceId, caseId, stage);
   const taskId = options.taskSuffix === undefined ? base : `${base}/${options.taskSuffix}`;
   const keyEpoch = options.epochId ?? STAGE_EPOCH_ID;
-  const restart = ctx.payload.restart;
-  // A restart from this stage or an earlier one: a fresh epoch family, so every step runs again (keys unchanged).
-  const restarted = restart !== undefined && STAGES.indexOf(stage) >= STAGES.indexOf(restart.fromStage);
-  const baseEpoch = restarted ? `${keyEpoch}@restart-${restart.count}` : keyEpoch;
+  const baseEpoch = baseEpochOf(ctx, stage, keyEpoch);
   const tenancy = { workspaceId };
   const agent = STAGE_AGENT[stage];
   const { epochId, plan, earlier } = await currentGeneration(ctx, taskId, baseEpoch, steps.map((s) => s.id));
@@ -90,7 +89,32 @@ export async function runStageEpoch(
     const failed = receipt.steps.find((s) => s.status === "failed");
     throw new Error(`stage ${stage} step ${failed?.stepId ?? "?"} failed: ${failed?.error ?? receipt.summary}`);
   }
-  return { results, steps: receipt.counts.total, replayed: receipt.counts.replayed };
+  return { epochId, results, steps: receipt.counts.total, replayed: receipt.counts.replayed };
+}
+
+/** A restart from this stage or an earlier one: a fresh epoch family, so every step runs again (keys unchanged). */
+function baseEpochOf(ctx: CaseContext, stage: StageName, keyEpoch: string): string {
+  const restart = ctx.payload.restart;
+  const restarted = restart !== undefined && STAGES.indexOf(stage) >= STAGES.indexOf(restart.fromStage);
+  return restarted ? `${keyEpoch}@restart-${restart.count}` : keyEpoch;
+}
+
+/**
+ * The epoch of the stage's latest attempt in the journal, as runStageEpoch named it (undefined: the stage has not run
+ * in this restart yet). Read by later stages that must use only this attempt's output.
+ */
+export async function latestEpochId(ctx: CaseContext, stage: StageName): Promise<string | undefined> {
+  const base = baseEpochOf(ctx, stage, STAGE_EPOCH_ID);
+  const taskId = stageTaskId(ctx.payload.workspaceId, ctx.payload.caseId, stage);
+  const generations = (await ctx.journal.list({ taskId })).flatMap((r) => {
+    const g = generationOf(r.epochId, base);
+    return g === undefined ? [] : [g];
+  });
+  if (generations.length === 0) {
+    return undefined;
+  }
+  const latest = Math.max(...generations);
+  return latest === 1 ? base : `${base}${GENERATION}${latest}`;
 }
 
 /** Each step's result by id; replayed steps get a `step.replayed` log line. */
