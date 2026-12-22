@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TestRun } from "../schemas/case.js";
 import { findingFingerprint } from "../store/fingerprint.js";
 
 /**
@@ -40,6 +41,20 @@ export type Finding = z.infer<typeof FindingSchema>;
 /** `sha256(rule + file + normalized snippet)`: stable across line shifts, whitespace and literal values. */
 export function findingId(lead: Pick<Lead, "rule" | "file" | "snippet">): string {
   return findingFingerprint(lead.rule, lead.file, lead.snippet);
+}
+
+/** The simple class name of a test file (`src/test/java/x/OwnerNpeProofTests.java` -> `OwnerNpeProofTests`). */
+export function testClassOf(file: string): string {
+  const name = file.split("/").at(-1) ?? file;
+  const dot = name.indexOf(".");
+  return dot < 0 ? name : name.slice(0, dot);
+}
+
+/** True when this run failed in the given test file itself (not only somewhere else). */
+export function failsIn(run: Pick<TestRun, "exitCode" | "failingTests">, testFile: string): boolean {
+  const cls = testClassOf(testFile);
+  return cls !== "" && run.exitCode !== 0
+    && run.failingTests.some((t) => t === cls || t.startsWith(`${cls}.`) || t.endsWith(`.${cls}`) || t.includes(`.${cls}.`));
 }
 
 /** Hidden marker per finding: a new push never repeats a comment that carries it. */

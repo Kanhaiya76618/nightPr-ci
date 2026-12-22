@@ -38,6 +38,7 @@ const WHY_PREFIXES: readonly (readonly [string, CaseEnding])[] = [
   ["could not reproduce", "not_reproduced"],
   ["the SonarQube issue is already closed", "nothing_to_fix"],
   ["SonarQube calls this a bug", "needs_proof"],
+  ["no proof test came with this repo_bug case", "needs_proof"],
   ["the SonarQube issue could not be read", "sonar_unavailable"],
   ["infra_error", "could_not_run"],
   ["fix parked", "parked"],

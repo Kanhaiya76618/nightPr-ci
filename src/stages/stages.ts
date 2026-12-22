@@ -7,6 +7,7 @@ import { INTEGRATION_BRANCH } from "../tools/github-port.js";
 import type { CaseContext } from "./context.js";
 import type { CaseEnding } from "../store/case-ending.js";
 import { recordEnding } from "./ending.js";
+import { NO_PROOF_WHY } from "./bug-proof.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
 import { kindOf, narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
 
@@ -81,11 +82,14 @@ function reviewOutcome(args: StageArgs, kind: string): Outcome {
   return { why: `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`, ending: "reviewed" };
 }
 
-/** Why a `sonar_issue` case ended at Reproduce. */
-const SONAR_OUTCOMES: Readonly<Record<string, Outcome>> = {
+/** Why a `sonar_issue` or `repo_bug` case ended at Reproduce. A repo_bug without its proof never says "could not reproduce". */
+const EARLY_OUTCOMES: Readonly<Record<string, Outcome>> = {
   sonar_closed: { why: "the SonarQube issue is already closed: nothing to fix", ending: "nothing_to_fix" },
   needs_proof: { why: "SonarQube calls this a bug, so it needs a failing test first: left to the bug hunt, nothing changed", ending: "needs_proof" },
   sonar_unavailable: { why: "the SonarQube issue could not be read (Needs you)", ending: "sonar_unavailable" },
+  no_proof: { why: NO_PROOF_WHY, ending: "needs_proof" },
+  proof_refused: { why: "fix parked, nothing ran: the proof test could not be written into the case worktree (Needs you)", ending: "parked" },
+  proof_not_failing: { why: "fix parked, nothing fixed: the runs failed, but not in the proof test (Needs you)", ending: "parked" },
 };
 
 function caseOutcome(args: StageArgs, prNumber: number, merged: boolean, kind: string): Outcome {
@@ -99,9 +103,9 @@ function caseOutcome(args: StageArgs, prNumber: number, merged: boolean, kind: s
   if (args["outcome"] === "passed") {
     return { why: "could not reproduce: all test runs passed", ending: "not_reproduced" };
   }
-  const sonar = SONAR_OUTCOMES[optString(args["outcome"]) ?? ""];
-  if (sonar !== undefined) {
-    return sonar;
+  const early = EARLY_OUTCOMES[optString(args["outcome"]) ?? ""];
+  if (early !== undefined) {
+    return early;
   }
   if (args["outcome"] === "could_not_run") {
     return { why: "infra_error: the tests could not run (Needs you)", ending: "could_not_run" };

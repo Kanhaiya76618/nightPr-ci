@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROOF_CLAIM_MAX_CHARS, PROOF_CONTENT_MAX_CHARS, PROOF_PATH_MAX_CHARS, PROOF_RULE_MAX_CHARS } from "../constants.js";
 import { IdSchema } from "./config.js";
 
 export const STAGES = ["trigger", "screen", "reproduce", "investigate", "change", "verify", "deliver"] as const;
@@ -29,6 +30,19 @@ export type SignatureFields = Readonly<Record<string, z.infer<typeof SignatureVa
 
 export const CaseIdSchema = z.string().regex(/^[0-9a-f]{12}$/, "a case id is 12 hex chars");
 
+/**
+ * The proof a `repo_bug` case carries from the hunt: the new test that failed on the code, kept as the fix's regression
+ * test. Size-limited (it rides in the queue payload) and never part of the case's fingerprint.
+ */
+export const ProofSchema = z.strictObject({
+  findingId: z.string().regex(/^[0-9a-f]{40}$/),
+  rule: z.string().min(1).max(PROOF_RULE_MAX_CHARS),
+  claim: z.string().min(1).max(PROOF_CLAIM_MAX_CHARS),
+  testPath: z.string().min(1).max(PROOF_PATH_MAX_CHARS),
+  content: z.string().min(1).max(PROOF_CONTENT_MAX_CHARS),
+});
+export type Proof = z.infer<typeof ProofSchema>;
+
 /** What the queue item carries. Never a secret: queue events and checkpoints are plain text. */
 export const CasePayloadSchema = z.strictObject({
   caseId: CaseIdSchema,
@@ -53,6 +67,8 @@ export const CasePayloadSchema = z.strictObject({
     .optional(),
   /** A restart (`restart-from`): this stage and every later one run again, in a fresh epoch per stage. */
   restart: z.strictObject({ fromStage: z.enum(STAGES), count: z.number().int().positive() }).optional(),
+  /** `repo_bug` cases: the hunt's proof test (absent on payloads queued before proofs were carried). */
+  proof: ProofSchema.optional(),
 });
 export type CasePayload = z.infer<typeof CasePayloadSchema>;
 

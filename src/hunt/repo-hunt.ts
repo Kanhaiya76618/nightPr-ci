@@ -1,5 +1,7 @@
 import { runOmegaDurableTaskEpoch, type JsonValue, type OmegaDurableTaskJournalStore } from "@future-agi/omega-core";
+import { PROOF_CLAIM_MAX_CHARS } from "../constants.js";
 import type { NightLog } from "../log/night-log.js";
+import { ProofSchema, type Proof } from "../schemas/case.js";
 import type { CaseCandidate } from "../schedule/sources.js";
 import type { StageStep } from "../stages/stage-epoch.js";
 import { FindingSchema, findingId, type Finding, type Lead } from "./finding.js";
@@ -25,12 +27,29 @@ export interface RepoHuntResult {
 }
 
 export function findingCandidate(workspaceId: string, repo: string, f: Finding): CaseCandidate {
+  const proof = proofOf(f);
   return {
     workspaceId, repo, kind: "repo_bug", priority: "normal",
     title: `Bug in ${f.lead.file}: ${f.lead.claim}`.slice(0, 200),
     signature: { rule: f.lead.rule, file: f.lead.file, snippet: f.lead.snippet },
     target: { ref: "main" },
+    ...(proof === undefined ? {} : { proof }),
   };
+}
+
+/**
+ * The proof a confirmed finding hands to its repo_bug case: the test file and its content, rule, claim and finding id.
+ * Undefined when the finding kept no proof content or the proof is over the payload limits (never cut: a cut test is
+ * not the test that failed). The fix case then says it has no proof.
+ */
+export function proofOf(f: Finding): Proof | undefined {
+  if (f.status !== "confirmed" || f.proofTest === undefined || f.proofContent === undefined) {
+    return undefined;
+  }
+  const parsed = ProofSchema.safeParse({
+    findingId: f.id, rule: f.lead.rule, claim: f.lead.claim.slice(0, PROOF_CLAIM_MAX_CHARS), testPath: f.proofTest, content: f.proofContent,
+  });
+  return parsed.success ? parsed.data : undefined;
 }
 
 export interface EnqueueCounts {

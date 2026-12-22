@@ -20,7 +20,9 @@ export type GuardRule =
   | "workspace_scope"
   | "tool_not_allowed"
   | "proof_non_test"
-  | "proof_no_test";
+  | "proof_no_test"
+  | "proof_path"
+  | "proof_test_changed";
 
 export interface GuardPolicy {
   readonly maxDiffLines: number;
@@ -142,6 +144,51 @@ export function checkProofChangeSet(changeSet: { readonly files: readonly Change
   const none: Violation[] = added ? [] : [{ rule: "proof_no_test", detail: "the proof added no new test file" }];
   const violations = perFile.filter((v): v is Violation => v !== undefined);
   return violations.length > 0 ? violations : none;
+}
+
+/**
+ * Where a repo_bug's proof test may be written: a plain relative path (no `..`, `.`, empty segment, backslash or NUL)
+ * under a test folder, not test configuration, not forbidden, not a tripwire.
+ */
+export function checkProofPath(testPath: string, policy: GuardPolicy): Violation | undefined {
+  const bad = (detail: string): Violation => ({ rule: "proof_path", path: testPath, detail });
+  const segments = testPath.split("/");
+  if (testPath.startsWith("/") || testPath.includes("\\") || testPath.includes("\0") || segments.some((s) => s === "" || s === "." || s === "..")) {
+    return bad("not a plain relative path inside the repository");
+  }
+  if (matchesAny(policy.testPaths, testPath) === undefined) {
+    return bad("not under a test folder");
+  }
+  if (matchesAny(TEST_CONFIG_PATHS, testPath) !== undefined) {
+    return bad("test configuration, not a test");
+  }
+  const other = checkForbiddenPath(testPath, policy) ?? checkTripwirePath(testPath);
+  return other === undefined ? undefined : bad(other.detail);
+}
+
+/** A file's lines as `git diff` lists them added (a final newline adds no line). */
+function contentLines(content: string): string[] {
+  const lines = content.split("\n");
+  return lines.at(-1) === "" ? lines.slice(0, -1) : lines;
+}
+
+/**
+ * A repo_bug's proof test is the fix's regression test: the Fixer may not delete, leave out or edit it. The change
+ * must add it exactly as it was proved.
+ */
+export function checkProofKept(
+  changeSet: { readonly files: readonly ChangedFile[] },
+  proof: { readonly testPath: string; readonly content: string },
+): Violation | undefined {
+  const file = changeSet.files.find((f) => f.path === proof.testPath);
+  const bad = (detail: string): Violation => ({ rule: "proof_test_changed", path: proof.testPath, detail });
+  if (file === undefined || file.status === "D") {
+    return bad("the proof test is not in the change: the Fixer may not delete it");
+  }
+  const expected = contentLines(proof.content);
+  const added = file.addedLines;
+  const sameLines = added === undefined ? file.added === expected.length : added.length === expected.length && added.every((l, i) => l === expected[i]);
+  return file.status === "A" && file.removed === 0 && sameLines ? undefined : bad("the proof test was changed: the Fixer may not edit it");
 }
 
 /** The guard's re-check of a ChangeSet after every Tirion run, whatever Tirion reported. */

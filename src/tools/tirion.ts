@@ -178,9 +178,17 @@ export interface FixTask {
   readonly feedback?: string;
   /** A `sonar_issue` case: the issue to fix. There is no failing test, so none is asked for. */
   readonly sonarIssue?: SonarIssueRef | undefined;
+  /** A `repo_bug` case: the bug hunt's proof test, already in the worktree; the fix makes it pass and never touches it. */
+  readonly regressionTest?: string | undefined;
 }
 
-function doneMeans(issue: SonarIssueRef | undefined): string[] {
+function doneMeans(issue: SonarIssueRef | undefined, regressionTest: string | undefined): string[] {
+  if (regressionTest !== undefined) {
+    return [
+      `Done means: a source fix that makes the regression test ${regressionTest} pass. That test proves the bug:`,
+      "never edit, move or delete it. Every existing test still passes, and no existing test changed.",
+    ];
+  }
   return issue === undefined
     ? [
       "Done means: a source fix for the failing tests, plus one new test that fails on the bug and passes",
@@ -214,7 +222,7 @@ export function buildFixTask(task: FixTask): string {
     "",
     "Edit files only. Do not run builds, tests, package managers or wrappers (mvn, mvnw, gradlew, npm):",
     "NightCrawler runs the build and the tests in its own network-free sandbox after you finish.",
-    ...doneMeans(task.sonarIssue),
+    ...doneMeans(task.sonarIssue, task.regressionTest),
     "Before you finish, run analyze_code_snippet on each file you changed and fix any new issues.",
     "End with a two-line summary for the log.",
   ].join("\n");

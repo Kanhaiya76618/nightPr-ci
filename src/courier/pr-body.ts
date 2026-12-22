@@ -31,6 +31,8 @@ export interface PrBodyInput {
   readonly decision?: { readonly promotion: string; readonly parked: string };
   /** The gates belong to a second attempt whose change was not pushed. */
   readonly retryNotPushed?: boolean;
+  /** A repo_bug: the bug hunt's proof test, kept as the regression test. */
+  readonly regressionTest?: { readonly path: string; readonly claim: string } | undefined;
 }
 
 const GATE_NAMES: Readonly<Record<GateResult["id"], string>> = {
@@ -84,6 +86,14 @@ function changes(input: PrBodyInput): string[] {
   ];
 }
 
+function regression(input: PrBodyInput): string[] {
+  const test = input.regressionTest;
+  return test === undefined ? [] : [
+    "### Regression test",
+    `${inline(test.path)} was written by the nightly bug hunt to prove this bug: it failed on the base commit, and it must pass with this fix. The bug (data): ${inline(test.claim)}`,
+  ];
+}
+
 function gates(input: PrBodyInput): string[] {
   const decision = input.decision;
   return [
@@ -100,7 +110,7 @@ function learned(lessons: readonly Lesson[]): string[] {
 }
 
 export function buildPrBody(input: PrBodyInput): string {
-  const sections = [whatFailed(input), rootCause(input), changes(input), gates(input), learned(input.lessons)].filter((s) => s.length > 0);
+  const sections = [whatFailed(input), rootCause(input), changes(input), regression(input), gates(input), learned(input.lessons)].filter((s) => s.length > 0);
   return [
     `NightCrawler draft fix for case ${inline(input.caseId)}.`,
     ...sections.map((s) => s.join("\n")),

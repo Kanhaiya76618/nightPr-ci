@@ -1,5 +1,5 @@
 import type { JsonObject } from "@future-agi/omega-core";
-import { checkChangeSet } from "../guard/rules.js";
+import { caseProof, caseViolations, proofBeforeFix } from "./bug-proof.js";
 import { nightBisect } from "../investigate/bisect.js";
 import type { z } from "zod";
 import { CaseKindSchema, ChangeSetSchema, DiagnosisSchema, type CaseKind, type Diagnosis } from "../schemas/case.js";
@@ -168,13 +168,14 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
     return output("change", "skipped", "not needed for this case", undefined, none);
   }
   await requireScreened(ctx, "change", args, "run_tirion");
+  const missingProof = await proofBeforeFix(ctx);
+  if (missingProof !== undefined) {
+    return missingProof;
+  }
   const diagnosis = parseDiagnosis(optString(args["diagnosis"]));
   const culprit = ctx.ports.bisect?.commits.find((c) => c.sha === optString(args["culpritSha"]));
   const lessons = await recallFor(ctx, `${diagnosis.why} ${(culprit?.files ?? []).join(" ")}`);
-  const task = buildFixTask({
-    title: ctx.payload.title, kind, why: diagnosis.why, evidence: diagnosis.evidence,
-    failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons), sonarIssue: sonarIssueOf(args),
-  });
+  const task = await fixTask(ctx, args, { kind, diagnosis, culprit, lessons });
   const epoch = await runStageEpoch(ctx, "change", [
     {
       id: "tirion-run",
@@ -190,8 +191,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
     { id: "read-changeset", kind: "activity", run: async () => JSON.parse(JSON.stringify(await ctx.ports.readChangeSet())) as JsonObject },
   ]);
   const changeSet = ChangeSetSchema.parse(epoch.results["read-changeset"]);
-  const branch = caseBranch(ctx.payload.caseId);
-  const violations = checkChangeSet(changeSet, branch, ctx.policy);
+  const violations = caseViolations(ctx, changeSet);
   const diffLines = changeSet.files.reduce((n, f) => n + f.added + f.removed, 0);
   await auditDiffRecheck(ctx, violations);
   if (violations.length > 0) {
@@ -201,7 +201,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   }
   const why = `Tirion changed ${changeSet.files.length} file(s), ${diffLines} lines, for: ${diagnosis.why}`;
   const first = lessons[0];
-  narrate(ctx, "change", `Fix written on ${branch}`, why,
+  narrate(ctx, "change", `Fix written on ${caseBranch(ctx.payload.caseId)}`, why,
     first === undefined ? "tirion-result.json" : { type: "lesson", ref: `PR #${first.sourcePrs.join(", #")}`, excerpt: first.text });
   return output("change", "done", why, epoch, {
     headSha: changeSet.headSha,
@@ -209,6 +209,22 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
     learnedFrom: learnedFrom(lessons),
     lessons: JSON.stringify(lessons),
     suspectFiles: JSON.stringify(culprit?.files ?? [sonarIssueOf(args)?.file].filter((f) => f !== undefined)),
+  });
+}
+
+interface FixInputs {
+  readonly kind: CaseKind;
+  readonly diagnosis: Diagnosis;
+  readonly culprit: { readonly sha: string; readonly message: string; readonly files: readonly string[] } | undefined;
+  readonly lessons: readonly Lesson[];
+}
+
+/** The Fixer's task: the diagnosis, this attempt's failing output, the culprit, lessons, and a repo_bug's regression test. */
+async function fixTask(ctx: CaseContext, args: StageArgs, f: FixInputs): Promise<string> {
+  return buildFixTask({
+    title: ctx.payload.title, kind: f.kind, why: f.diagnosis.why, evidence: f.diagnosis.evidence,
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(f.culprit === undefined ? {} : { culprit: f.culprit }),
+    lessons: lessonsForPrompt(f.lessons), sonarIssue: sonarIssueOf(args), regressionTest: caseProof(ctx)?.testPath,
   });
 }
 

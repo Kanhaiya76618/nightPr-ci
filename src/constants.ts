@@ -127,6 +127,11 @@ export const FAILING_OUTPUT_FILE = "failing-output.txt";
 /** Hunter: leads proved per repo hunt (`hunt.repo.maxCandidates`) and per PR; failing output shown in a review comment. */
 export const HUNT_REPO_MAX_LEADS = 5;
 export const HUNT_PR_MAX_LEADS = 3;
+/** A repo_bug case's proof test, carried in its queue payload: the most it may hold (a bigger proof is not carried). */
+export const PROOF_CONTENT_MAX_CHARS = 64_000;
+export const PROOF_PATH_MAX_CHARS = 300;
+export const PROOF_RULE_MAX_CHARS = 200;
+export const PROOF_CLAIM_MAX_CHARS = 1_000;
 /** Hunter: SonarQube issues read per hunt (its largest page), so ranking sees every bug before the cap. */
 export const SONAR_LEADS_PAGE = 500;
 export const REVIEW_OUTPUT_MAX_CHARS = 1_500;

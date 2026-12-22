@@ -2,7 +2,7 @@ import { FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import { checkProofChangeSet, type GuardPolicy } from "../guard/rules.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
 import { tirionFailure } from "../tools/tirion.js";
-import { findingId, type Finding, type Lead } from "./finding.js";
+import { failsIn, findingId, type Finding, type Lead } from "./finding.js";
 
 /**
  * Proof-first: Tirion writes one new test file for a lead, the guard checks that the diff only adds a test, and
@@ -40,13 +40,6 @@ export function proofTask(lead: Lead): string {
   ].join("\n");
 }
 
-/** The simple class name of a test file (`src/test/java/x/OwnerNpeProofTests.java` -> `OwnerNpeProofTests`). */
-function testClassOf(file: string): string {
-  const name = file.split("/").at(-1) ?? file;
-  const dot = name.indexOf(".");
-  return dot < 0 ? name : name.slice(0, dot);
-}
-
 function suspected(lead: Lead, reason: string, failingOutput = ""): Finding {
   return { id: findingId(lead), lead, status: "suspected", reason, failingOutput };
 }
@@ -72,9 +65,7 @@ async function proveOnce(lead: Lead, ports: ProofPorts, policy: GuardPolicy): Pr
   const proofTest = changeSet.files.find((f) => f.status === "A")?.path ?? "";
   const { run, output } = await ports.runTests();
   const trimmed = output.slice(-FAILING_OUTPUT_MAX_CHARS);
-  const cls = testClassOf(proofTest);
-  const ownFailure = run.exitCode !== 0 && run.failingTests.some((t) => t === cls || t.startsWith(`${cls}.`) || t.endsWith(`.${cls}`) || t.includes(`.${cls}.`));
-  if (!ownFailure) {
+  if (!failsIn(run, proofTest)) {
     return suspected(lead, run.exitCode === 0 ? "the proof test passed: no bug shown" : "the run failed, but not in the proof test", trimmed);
   }
   if (lead.predicted !== "" && !output.includes(lead.predicted)) {

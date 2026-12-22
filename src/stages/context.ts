@@ -4,7 +4,8 @@ import type { ProbeResult } from "../investigate/bisect.js";
 import type { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import type { ReplayFixture } from "../replay/fixture.js";
-import type { BisectCommit, CasePayload, ChangeSet, StageName, TestRun, TirionResult } from "../schemas/case.js";
+import type { BisectCommit, CasePayload, ChangeSet, Proof, StageName, TestRun, TirionResult } from "../schemas/case.js";
+import type { ProofWrite } from "../hunt/proof-file.js";
 import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/types.js";
 import type { GithubPort } from "../tools/github-port.js";
 import type { Lesson } from "../memory/lessons.js";
@@ -61,6 +62,8 @@ export interface CasePorts {
     readonly leads: () => Promise<LeadSearch>;
     readonly prove: (lead: Lead) => Promise<Finding>;
   };
+  /** `repo_bug` cases: write the hunt's proof test into the case worktree (check-before-act; see hunt/proof-file.ts). */
+  readonly writeProof?: (proof: Proof) => Promise<ProofWrite>;
   /** Deliver of a `repo_hunt` case: put candidates on the fair queue (deduped by case id). */
   readonly enqueue?: (candidates: readonly CaseCandidate[]) => { readonly enqueued: number; readonly deduped: number };
   /** Witness (repos with a `witness:` block): Chromium journeys on the base commit and on the fix. */

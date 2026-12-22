@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MAX_NEW_CASES_PER_NIGHT, POLL_OPEN_PRS, POLL_SONAR_ISSUES } from "../constants.js";
 import type { NightLog } from "../log/night-log.js";
 import { caseIdOf, type CaseQueue } from "../queue/case-queue.js";
-import type { CaseKind, CasePayload, SignatureFields } from "../schemas/case.js";
+import type { CaseKind, CasePayload, Proof, SignatureFields } from "../schemas/case.js";
 import type { WorkspaceConfig } from "../schemas/config.js";
 import { caseId, signatureFor } from "../store/fingerprint.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
@@ -23,6 +23,8 @@ export interface CaseCandidate {
   readonly signature: SignatureFields;
   readonly target: { readonly ref: string; readonly sha?: string; readonly prNumber?: number; readonly ciRunId?: number; readonly ciRunUrl?: string };
   readonly priority: WorkQueueItemPriority;
+  /** A `repo_bug` from the hunt: its proof test (not part of the fingerprint). */
+  readonly proof?: Proof;
 }
 
 /** A read-only JSON GET (the live client's ETag-cached reader); undefined when there is nothing there. */
@@ -173,6 +175,7 @@ export function candidatePayload(c: CaseCandidate, now: Date, timeZone = "UTC"):
     workspaceId: c.workspaceId, repo: c.repo, kind: c.kind, title: c.title, night: nightOf(now, timeZone),
     signature: { ...c.signature },
     target: { ...c.target },
+    ...(c.proof === undefined ? {} : { proof: { ...c.proof } }),
   };
 }
 

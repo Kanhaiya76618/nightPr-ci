@@ -12,6 +12,7 @@ import { describeSonarIssue, needsFailingTest, SonarIssueLookupSchema } from "..
 import type { CaseContext } from "./context.js";
 import { latestEpochId, runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
 import { recordEnding } from "./ending.js";
+import { notReproducedWhy, proofBeforeTests, proofDidNotFail } from "./bug-proof.js";
 import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
 
 export async function trigger(ctx: CaseContext): Promise<JsonObject> {
@@ -119,6 +120,12 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
   if (ctx.payload.kind === "sonar_issue") {
     return readIssue(ctx);
   }
+  // A repo_bug runs the tests only with its proof test written into the worktree first.
+  const placed = ctx.payload.kind === "repo_bug" ? await proofBeforeTests(ctx) : undefined;
+  if (placed !== undefined && "stop" in placed) {
+    return placed.stop;
+  }
+  const proof = placed?.proof;
   const testSteps: StageStep[] = Array.from({ length: TEST_RUNS }, (_, i) => ({
     id: `test-run-${i + 1}`,
     kind: "activity",
@@ -130,9 +137,13 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
   if (c.outcome === "could_not_run") {
     return couldNotRun(ctx, epoch, c.reason ?? "no test results", runs);
   }
+  const notFailing = proof === undefined ? undefined : proofDidNotFail(ctx, epoch, proof, runs, c.failingTests);
+  if (notFailing !== undefined) {
+    return notFailing;
+  }
   const failed = runs.filter((r) => r.exitCode !== 0).length;
   const why = c.outcome === "passed"
-    ? `could not reproduce: ${runs.length} of ${runs.length} runs passed`
+    ? notReproducedWhy(proof, runs.length)
     : `${failed} of ${runs.length} runs failed${c.outcome === "flaky" ? `; flaky: ${c.flakyTests.join(", ")}` : ""}`;
   narrate(ctx, "reproduce", `Reproduce: ${c.outcome}`, why, "reproduce/test-run-1");
   const excerpt = saveFailingOutput(ctx, epoch.epochId, runs);

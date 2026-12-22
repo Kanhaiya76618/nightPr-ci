@@ -622,6 +622,14 @@ with a **bug report**: what is wrong, where, how it was proved (failing output b
 the PRs it learned from, and improvement notes. Leads that couldn't be proved are listed in the report
 under "Suspected, not proven", with their evidence.
 
+**The proof travels with the case.** The `repo_bug` payload carries the proof (`proof`: test path, content, rule,
+claim, finding id; Zod, size-limited, not part of the fingerprint; payloads queued without it still parse).
+Reproduce writes that test into the case worktree first, as a journaled check-before-act step (a new file under a
+test folder only: never an existing file, no `..`, no symlink), then runs the suite: the case goes on only when
+that test itself fails, and says "could not reproduce" only when it passes. Change puts it back if the worktree lost
+it; the guard rule `proof_test_changed` refuses a fix that edits, leaves out or deletes it; it is in the commit and
+the PR as the regression test. A `repo_bug` without a proof says so and is never called unreproducible.
+
 **Fingerprints:** `pr_review` = `pr:<n>:<headSha>`; a finding = `sha256(rule or pattern + file +
 normalized snippet)`; `repo_bug` = the finding's fingerprint, so the same bug is never reported twice
 across nights.

@@ -2,7 +2,7 @@ import type { JsonObject } from "@future-agi/omega-core";
 import { z } from "zod";
 import { EVAL_MIN_SCORE, TEST_RUNS, VERIFY_ATTEMPTS } from "../constants.js";
 import { openDraftPrStep, pushStep, updatePrBodyStep } from "../courier/actions.js";
-import { checkChangeSet } from "../guard/rules.js";
+import { caseProof, caseViolations } from "./bug-proof.js";
 import { LessonSchema } from "../memory/lessons.js";
 import { ChangeSetSchema, TestRunSchema, type ChangeSet } from "../schemas/case.js";
 import { caseBranch } from "../tools/github-port.js";
@@ -68,7 +68,7 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
     taskSuffix: `attempt-${n}`, epochId: "local", onTakeover: sandboxTakeover(ctx, "verify"),
   });
   const changeSet = ChangeSetSchema.parse(local.results["read-changeset"]);
-  const violations = checkChangeSet(changeSet, caseBranch(ctx.payload.caseId), ctx.policy);
+  const violations = caseViolations(ctx, changeSet);
   const runs = Array.from({ length: TEST_RUNS }, (_, i) => (
     i === 0 ? healedRun(local.results, healRoundsOf(ctx)) : TestRunSchema.parse(local.results[`test-run-${i + 1}`])));
   const sonar = SonarSchema.parse(local.results["sonar-check"]);
@@ -210,7 +210,7 @@ function feedbackOf(gates: readonly GateResult[], failingTests: string): string 
 async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: string): Promise<ChangeSet | undefined> {
   const task = buildFixTask({
     title: ctx.payload.title, kind: kindOf(ctx, args), why: "see the verification evidence", evidence: [],
-    failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback, sonarIssue: sonarIssueOf(args),
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback, sonarIssue: sonarIssueOf(args), regressionTest: caseProof(ctx)?.testPath,
   });
   const epoch = await runStageEpoch(ctx, "verify", [
     {
@@ -225,7 +225,7 @@ async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: 
   ], { taskSuffix: `attempt-${n}`, epochId: "fix" });
   const exit = z.object({ exit: z.string() }).parse(epoch.results["tirion-retry"]).exit;
   const changeSet = ChangeSetSchema.parse(epoch.results["read-changeset"]);
-  const violations = checkChangeSet(changeSet, caseBranch(ctx.payload.caseId), ctx.policy);
+  const violations = caseViolations(ctx, changeSet);
   await auditDiffRecheck(ctx, violations);
   return exit === "success" && violations.length === 0 ? changeSet : undefined;
 }

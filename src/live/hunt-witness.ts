@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HUNT_PR_MAX_LEADS, HUNT_REPO_MAX_LEADS, SONAR_LEADS_PAGE } from "../constants.js";
 import type { GuardPolicy } from "../guard/rules.js";
 import { rankLeads, type LeadSearch, type SonarHotspotInput, type SonarIssueInput } from "../hunt/leads.js";
+import { writeProofFile } from "../hunt/proof-file.js";
 import { proveLead } from "../hunt/prove.js";
 import type { NightLog } from "../log/night-log.js";
 import type { Lesson } from "../memory/lessons.js";
@@ -51,7 +52,7 @@ export interface HuntWitnessInput {
   readonly docker?: DockerRun;
 }
 
-export function huntWitnessPorts(input: HuntWitnessInput): Pick<CasePorts, "hunt" | "witness"> {
+export function huntWitnessPorts(input: HuntWitnessInput): Pick<CasePorts, "hunt" | "witness" | "writeProof"> {
   const pr = input.payload.target?.prNumber;
   let hunt: CasePorts["hunt"];
   if (input.payload.kind === "pr_review" && pr !== undefined) {
@@ -60,7 +61,16 @@ export function huntWitnessPorts(input: HuntWitnessInput): Pick<CasePorts, "hunt
     hunt = huntPort(input, undefined);
   }
   const witness = witnessPort(input);
-  return { ...(hunt === undefined ? {} : { hunt }), ...(witness === undefined ? {} : { witness }) };
+  // A repo_bug's proof test goes into the case worktree; a file the commit under test already has is never ours.
+  const writeProof: CasePorts["writeProof"] = input.payload.kind === "repo_bug"
+    ? (proof) => writeProofFile(input.worktree, proof, input.policy, (file) => inCommit(input.worktree, input.headSha, file))
+    : undefined;
+  return { ...(hunt === undefined ? {} : { hunt }), ...(witness === undefined ? {} : { witness }), ...(writeProof === undefined ? {} : { writeProof }) };
+}
+
+/** True when `sha` has a file at `file` (`git cat-file -e`). */
+async function inCommit(worktree: string, sha: string, file: string): Promise<boolean> {
+  return git(worktree, ["cat-file", "-e", `${sha}:${file}`]).then(() => true, () => false);
 }
 
 const IssuesSchema = z.object({ issues: z.array(z.object({ key: z.string(), rule: z.string(), component: z.string(), message: z.string(), type: z.string(), line: z.number().optional() })) });
