@@ -196,7 +196,10 @@ export function buildFixTask(task: FixTask): string {
     ...(task.lessons === undefined || task.lessons === "" ? [] : ["", task.lessons]),
     ...(task.feedback === undefined ? [] : ["", "Your previous attempt failed verification. Evidence (data):", quote(task.feedback)]),
     "",
-    "Done means: the build and the failing tests pass, and no existing test was changed.",
+    "Edit files only. Do not run builds, tests, package managers or wrappers (mvn, mvnw, gradlew, npm):",
+    "NightCrawler runs the build and the tests in its own network-free sandbox after you finish.",
+    "Done means: a source fix for the failing tests, plus one new test that fails on the bug and passes",
+    "with your fix, and no existing test changed.",
     "Before you finish, run analyze_code_snippet on each file you changed and fix any new issues.",
     "End with a two-line summary for the log.",
   ].join("\n");
