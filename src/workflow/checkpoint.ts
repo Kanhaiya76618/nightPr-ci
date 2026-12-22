@@ -8,6 +8,8 @@ export interface SavedCheckpoint {
   readonly caseId: string;
   readonly workflowRunId: string;
   readonly checkpoint: AgentWorkflowCheckpoint;
+  /** Set only on the checkpoint restart-from wrote: a person asked to go on from here, also under a changed graph. */
+  readonly restart?: { readonly fromStage: StageName };
 }
 
 /**
@@ -56,12 +58,26 @@ export function stageOf(id: string | undefined): StageName | undefined {
 }
 
 /** A workflow node's position in the stage order (`input` comes first); undefined for a node that is no stage. */
-function stageIndex(id: string): number | undefined {
+export function stageIndex(id: string): number | undefined {
   if (id === "input") {
     return -1;
   }
   const stage = stageOf(id);
   return stage === undefined ? undefined : STAGES.indexOf(stage);
+}
+
+/**
+ * Did the case get as far as `stage`? True too when a later stage was reached and only an older graph lacked this one;
+ * false when the case was routed past it straight to Deliver (quarantined, or not reproduced).
+ */
+function reached(c: AgentWorkflowCheckpoint, stage: StageName): boolean {
+  const at = STAGES.indexOf(stage);
+  const ids = [...c.completedNodeIds, ...c.nextNodeIds];
+  const routedPast = c.matchedEdgeIds.some((e) => {
+    const [source = "", target = ""] = e.split("-");
+    return target === "deliver" && (stageIndex(source) ?? at) < at;
+  });
+  return ids.includes(stage) || (!routedPast && ids.some((id) => (stageIndex(id) ?? -1) > at));
 }
 
 /**
@@ -75,7 +91,7 @@ export function rewindCheckpoint(saved: SavedCheckpoint, stage: StageName): Save
     return undefined;
   }
   const c = saved.checkpoint;
-  if (![...c.completedNodeIds, ...c.nextNodeIds].includes(stage)) {
+  if (!reached(c, stage)) {
     throw new Error(`the case never reached ${stage.charAt(0).toUpperCase()}${stage.slice(1)}, so it can't restart there`);
   }
   const keep = (id: string): boolean => {

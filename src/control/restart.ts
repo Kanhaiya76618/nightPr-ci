@@ -83,7 +83,7 @@ export function restartCase(input: RestartInput): CasePayload {
   if (rewound === undefined) {
     rmSync(file, { force: true });
   } else {
-    saveCheckpoint(file, rewound);
+    saveCheckpoint(file, { ...rewound, restart: { fromStage: stage } });
   }
   // The same one-entry-per-case check as the Watchman's: only a parked or done case reopens.
   const queued = queue.enqueue(payload, "high", "restart");

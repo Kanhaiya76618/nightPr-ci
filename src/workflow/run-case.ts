@@ -23,6 +23,7 @@ import type { GithubPort } from "../tools/github-port.js";
 import { parseDiagnosis } from "../stages/fix-stages.js";
 import { FencedNightLog } from "../log/fenced-log.js";
 import { DETECTIVE_INSTRUCTIONS, DETECTIVE_TOOLS, REPLAY_DETECTIVE_MODEL, caseWorkflow, detectiveSpec, stageTools } from "./case-workflow.js";
+import { GRAPH_CHANGED_EVENT, GRAPH_CHANGED_PARKED, planResume } from "./graph-change.js";
 import {
   isFinished, isSavedPhase, loadCheckpoint, resumeMessage, rewindCheckpoint, saveCheckpoint, stageOf, type SavedCheckpoint,
 } from "./checkpoint.js";
@@ -64,22 +65,31 @@ export interface CaseOutcome {
 export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<CaseOutcome> {
   const { workspaceId, caseId } = payload;
   const file = deps.paths.checkpoint(workspaceId, caseId);
-  const saved = withoutInvalidAnswer(file, loadCheckpoint(file), deps.log, caseId);
-  if (saved !== undefined && isFinished(saved.checkpoint)) {
+  const onDisk = loadCheckpoint(file);
+  if (onDisk !== undefined && isFinished(onDisk.checkpoint)) {
     deps.log.write({ caseId, agent: "worker", event: "case.already_finished", idempotentSkip: true, resumed: true });
     return { status: "succeeded" };
   }
   const provider = detectiveProvider(deps);
+  const detective = detectiveSpec(provider.id);
+  const workflow = caseWorkflow(detective);
+  const plan = onDisk === undefined ? undefined : planResume(workflow, onDisk);
+  if (plan?.kind === "refused") {
+    deps.log.write({ caseId, agent: "worker", event: "case.needs_person", detail: GRAPH_CHANGED_PARKED });
+    return { status: "failed", error: GRAPH_CHANGED_PARKED, retryable: false };
+  }
+  const saved = withoutInvalidAnswer(file, plan?.saved, deps.log, caseId);
+  if (plan?.kind === "changed") {
+    deps.log.write({ caseId, agent: "worker", event: GRAPH_CHANGED_EVENT, resumed: true, detail: plan.detail });
+  }
   const ctx: CaseContext = { ...buildContext(payload, deps, saved), askDetective: askDetective(provider) };
   const message = saved === undefined ? undefined : await announceResume(ctx, saved, deps.announce);
-  const detective = detectiveSpec(provider.id);
   const runner = new AgentWorkflowRunner({
     runtime: caseRuntime(ctx, provider),
     journal: false, // our journaled epochs inside each stage are the journal (docs/research.md §2, limit 5)
     agents: [detective],
     onEvent: (event) => onWorkflowEvent(ctx, file, event),
   });
-  const workflow = caseWorkflow(detective);
   const input = {
     input: { caseId, workspaceId },
     workspaceId,
@@ -87,7 +97,7 @@ export async function runCase(payload: CasePayload, deps: RunCaseDeps): Promise<
   };
   const out = saved === undefined
     ? await runner.run(workflow, input)
-    : await runner.resume(workflow, input, { checkpoint: saved.checkpoint });
+    : await runner.resume(workflow, input, { checkpoint: saved.checkpoint, ...(plan?.kind === "changed" ? { allowGraphChange: true } : {}) });
   return settle(ctx, out, message, deps.drain);
 }
 
