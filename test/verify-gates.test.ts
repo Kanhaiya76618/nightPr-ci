@@ -28,6 +28,13 @@ describe("Sonar check (Gate 4)", () => {
       { rule: "r", message: "y", severity: "MINOR" },
     ]);
   });
+
+  it("reads the current server's primaryMessage, so a real finding fails the check instead of skipping it", async () => {
+    const answer = JSON.stringify({ issues: [{ ruleKey: "java:S4973", primaryMessage: "Strings should be compared using equals().", severity: "MAJOR" }], issueCount: 1 });
+    const result = await runSonarCheck([{ path: "A.java", base: undefined, fix: "class A {}" }], async () => parseAnalysis(answer));
+    expect(result.status).toBe("failed");
+    expect(result.reason).toContain("java:S4973 in A.java: Strings should be compared using equals().");
+  });
 });
 
 function cloud(answers: unknown[]): SonarCloudClient & { calls: string[] } {

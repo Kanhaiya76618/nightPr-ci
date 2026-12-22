@@ -131,3 +131,6 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
   is not defined in the schema". The first call after start also answers "Server initialization is taking longer
   than expected" (as `isError`), so a client must retry. A versioned changelog note for the argument rename would
   have saved us a failed night run.
+- 2026-12-22 (SonarQube MCP Server, same image): each issue's text is now `primaryMessage`, not `message`. Our parser
+  threw on it, which would have recorded a real finding as "skipped". Found by analysing deliberately bad Java by hand.
+  A published output schema for the tool would help.

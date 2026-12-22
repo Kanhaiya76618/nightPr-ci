@@ -64,12 +64,17 @@ export async function runSonarCheck(files: readonly FileVersions[], analyze: Ana
 }
 
 const AnalysisSchema = z.object({
-  issues: z.array(z.object({ ruleKey: z.string().optional(), rule: z.string().optional(), message: z.string(), severity: z.string().default("MINOR") })).default([]),
+  issues: z.array(z.object({
+    ruleKey: z.string().optional(), rule: z.string().optional(),
+    // `primaryMessage` in the current server, `message` in older ones.
+    primaryMessage: z.string().optional(), message: z.string().optional(),
+    severity: z.string().default("MINOR"),
+  })).default([]),
 });
 
 /** Parse the text the MCP tool returns: JSON with an `issues` list. */
 export function parseAnalysis(text: string): SonarIssue[] {
-  return AnalysisSchema.parse(JSON.parse(text)).issues.map((i) => ({ rule: i.ruleKey ?? i.rule ?? "unknown", message: i.message, severity: i.severity }));
+  return AnalysisSchema.parse(JSON.parse(text)).issues.map((i) => ({ rule: i.ruleKey ?? i.rule ?? "unknown", message: i.primaryMessage ?? i.message ?? "no message", severity: i.severity }));
 }
 
 const MCP_ERROR_MAX_CHARS = 300;
