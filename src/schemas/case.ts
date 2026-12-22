@@ -131,7 +131,8 @@ export const TirionResultSchema = z.object({
   session_id: z.string(),
   usage: z.object({ session: z.record(z.string(), z.unknown()).optional() }).optional(),
 });
-export type TirionResult = z.infer<typeof TirionResultSchema>;
+/** `stderr_tail` is ours, not Tirion's (the schema drops one in its JSON): the masked last stderr lines of a non-zero exit. */
+export type TirionResult = z.infer<typeof TirionResultSchema> & { readonly stderr_tail?: string };
 
 /** The ChangeSet comes from `git diff --numstat` in the worktree, never from Tirion's summary. */
 export const ChangeSetSchema = z.strictObject({

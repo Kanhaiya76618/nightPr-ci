@@ -4,7 +4,7 @@ import { nightBisect } from "../investigate/bisect.js";
 import type { z } from "zod";
 import { CaseKindSchema, ChangeSetSchema, DiagnosisSchema, type CaseKind, type Diagnosis } from "../schemas/case.js";
 import { caseBranch } from "../tools/github-port.js";
-import { buildFixTask } from "../tools/tirion.js";
+import { buildFixTask, tirionFailure } from "../tools/tirion.js";
 import { LessonSchema, learnedFrom, lessonsForPrompt, type Lesson } from "../memory/lessons.js";
 import type { CaseContext } from "./context.js";
 import { currentFailingOutput } from "./early-stages.js";
@@ -182,7 +182,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
       run: async () => {
         const result = await ctx.ports.runFixer(task);
         if (result.exit_classification !== "success") {
-          throw new Error(`Tirion ended with ${result.exit_classification}`);
+          throw new Error(tirionFailure(result));
         }
         return { sessionId: result.session_id, exit: result.exit_classification };
       },

@@ -311,7 +311,8 @@ tirion -C "$WORKTREE" --prompt - \
   --extra-instructions "$(cat "$CASE_DIR/guard-rules.md")" --ephemeral
 ```
 
-- Env passed through `LocalSandbox.secretEnv` only: the model key named in our Tirion settings
+- Env: nothing inherited. A non-secret allowlist (`HOME`, `USER`, `TMPDIR`, `LANG`, and a `PATH` built from fixed
+  folders plus where `claude` and `tirion` are), and secrets through `LocalSandbox.secretEnv` only: the model key named in our Tirion settings
   (`TIRION_SETTINGS_PATH`; a hosted model for the Fixer) and a read-only `SONARQUBE_TOKEN`.
   `tirion-mcp.json` starts the SonarQube MCP Server (`sonarsource/sonarqube-mcp`, pinned tag) and the run
   allows its read tools through permission rules in the worker's settings TOML:

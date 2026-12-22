@@ -32,7 +32,7 @@ describe("nightcrawler doctor", () => {
     const rows = await runDoctor(deps());
     expect(rows.filter((r) => r.status !== "ok")).toEqual([]);
     expect(rows.map((r) => r.check)).toEqual([
-      "docker", "tirion", "git", "gitleaks", "secrets", "osv", "github team-a/pet", "sonar team-a/pet",
+      "docker", "tirion", "git", "gitleaks", "tirion headless", "secrets", "osv", "github team-a/pet", "sonar team-a/pet",
     ]);
   });
 

@@ -6,7 +6,7 @@ import { checkChangeSet } from "../guard/rules.js";
 import { LessonSchema } from "../memory/lessons.js";
 import { ChangeSetSchema, TestRunSchema, type ChangeSet } from "../schemas/case.js";
 import { caseBranch } from "../tools/github-port.js";
-import { buildFixTask } from "../tools/tirion.js";
+import { buildFixTask, tirionFailure } from "../tools/tirion.js";
 import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
 import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
@@ -175,7 +175,7 @@ async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: 
       kind: "activity",
       run: async () => {
         const r = await ctx.ports.runFixer(task);
-        return { exit: r.exit_classification, sessionId: r.session_id };
+        return { exit: r.exit_classification, sessionId: r.session_id, ...(r.exit_classification === "success" ? {} : { error: tirionFailure(r) }) };
       },
     },
     { id: "read-changeset", kind: "activity", run: async () => JSON.parse(JSON.stringify(await ctx.ports.readChangeSet())) as JsonObject },

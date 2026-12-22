@@ -13,7 +13,9 @@ import {
   TIRION_SUPERVISOR_TIMEOUT_MS,
   TIRION_TIMEOUT_S,
 } from "../constants.js";
+import { tirionRuntime, type TirionRuntime } from "../config/tirion-runtime.js";
 import { TirionResultSchema, type TirionResult } from "../schemas/case.js";
+import { maskedTail } from "./masked-tail.js";
 
 /** Rules Tirion gets in `--extra-instructions`. The guard enforces them again on the diff. */
 export const GUARD_RULES_TEXT = [
@@ -58,10 +60,15 @@ export interface FixerRunOptions {
   readonly secretEnv: readonly string[];
   readonly settingsPath?: string;
   readonly mcpConfigFile?: string;
-  /** The executable (default `tirion`) and anything before Tirion's own arguments (tests run a fake). */
+  /** Where Tirion is and its non-secret variables (default: resolved once from our environment). */
+  readonly runtime?: TirionRuntime;
+  /** The executable (default the runtime's `tirion`) and anything before Tirion's own arguments (tests run a fake). */
   readonly command?: string;
   readonly commandPrefix?: readonly string[];
-  /** Omega's shell confinement; "auto" in production. */
+  /**
+   * Omega's outer shell confinement; default "off". macOS can't nest sandboxes: under an outer one Tirion can't write its
+   * own files or start `--shell-sandbox required`, which is what confines its commands (no network, writes in the worktree).
+   */
   readonly confineShell?: "auto" | "off";
   readonly timeoutMs?: number;
 }
@@ -75,10 +82,11 @@ export interface FixerRun {
 
 /**
  * Run Tirion headless as a supervised Omega worker: `createShellSubagentProfile` + `SubagentSupervisor` with a
- * `FileSubagentSessionStore`, in a `LocalSandbox` that inherits nothing from our environment (no GitHub token,
- * no other workspace's keys). A lost provider connection (exit 75) gets one rerun.
+ * `FileSubagentSessionStore`, in a `LocalSandbox` that inherits nothing from our environment: Tirion gets the runtime's
+ * non-secret allowlist and the named secrets (no GitHub token, no other workspace's keys). A lost provider connection (exit 75) gets one rerun.
  */
 export async function runTirion(options: FixerRunOptions): Promise<FixerRun> {
+  refuseGithubToken(options.secretEnv);
   mkdirSync(options.caseDir, { recursive: true });
   mkdirSync(path.dirname(options.sessionsFile), { recursive: true });
   const supervisor = new SubagentSupervisor({ store: new FileSubagentSessionStore(options.sessionsFile) });
@@ -89,11 +97,18 @@ export async function runTirion(options: FixerRunOptions): Promise<FixerRun> {
       const run = await runOnce(supervisor, options, attempts);
       const lost = run.exitCode === TIRION_EXIT_CONNECTION_LOST || run.result?.exit_classification === "connection_lost";
       if (!lost || attempts > 1) {
-        return finish(run, attempts);
+        return finish(run, attempts, options.secretEnv);
       }
     }
   } finally {
     supervisor.dispose();
+  }
+}
+
+function refuseGithubToken(secretEnv: readonly string[]): void {
+  const name = secretEnv.find((n) => /github|^gh_/i.test(n));
+  if (name !== undefined) {
+    throw new Error(`Tirion must never get ${name}: only the Courier uses the GitHub token`);
   }
 }
 
@@ -105,12 +120,13 @@ interface OnceResult {
 
 async function runOnce(supervisor: SubagentSupervisor, options: FixerRunOptions, attempt: number): Promise<OnceResult> {
   const resultFile = path.join(options.caseDir, `tirion-result-${attempt}.json`);
+  const runtime = options.runtime ?? tirionRuntime();
   const profile = createShellSubagentProfile({
     id: "tirion",
     name: "Tirion (Fixer)",
-    command: options.command ?? "tirion",
+    command: options.command ?? runtime.command,
     args: [...(options.commandPrefix ?? []), ...tirionArgs({ worktree: options.worktree, resultFile, ...mcp(options) })],
-    env: options.settingsPath === undefined ? {} : { TIRION_SETTINGS_PATH: options.settingsPath },
+    env: { ...runtime.env, ...(options.settingsPath === undefined ? {} : { TIRION_SETTINGS_PATH: options.settingsPath }) },
     timeoutMs: options.timeoutMs ?? TIRION_SUPERVISOR_TIMEOUT_MS,
   });
   const sandbox = new LocalSandbox({
@@ -118,7 +134,7 @@ async function runOnce(supervisor: SubagentSupervisor, options: FixerRunOptions,
     root: options.worktree,
     inheritEnv: false,
     secretEnv: [...options.secretEnv],
-    confineShell: options.confineShell ?? "auto",
+    confineShell: options.confineShell ?? "off",
   });
   const started = await supervisor.start({ task: options.task, stdin: options.task, profile, sandbox });
   const session = await supervisor.wait(started.id);
@@ -130,11 +146,22 @@ function mcp(options: FixerRunOptions): { mcpConfigFile?: string } {
   return options.mcpConfigFile === undefined ? {} : { mcpConfigFile: options.mcpConfigFile };
 }
 
-function finish(run: OnceResult, attempts: number): FixerRun {
+function finish(run: OnceResult, attempts: number, secretEnv: readonly string[]): FixerRun {
+  const tail = maskedTail(run.session.result?.stderr ?? "", secretEnv.map((name) => process.env[name] ?? ""));
   if (run.result === undefined) {
-    throw new Error(`Tirion wrote no result JSON (session ${run.session.status}, exit ${run.exitCode})`);
+    throw new Error(`Tirion wrote no result JSON (session ${run.session.status}, exit ${run.exitCode})${errorOutput(tail)}`);
   }
-  return { result: run.result, sessionId: run.session.id, exitCode: run.exitCode, attempts };
+  const result = run.exitCode === 0 || tail === "" ? run.result : { ...run.result, stderr_tail: tail };
+  return { result, sessionId: run.session.id, exitCode: run.exitCode, attempts };
+}
+
+function errorOutput(tail: string): string {
+  return tail === "" ? "" : `. Its last error output:\n${tail}`;
+}
+
+/** Why a Tirion run that wrote a result did not succeed, with the last lines of its stderr. */
+export function tirionFailure(result: TirionResult): string {
+  return `Tirion ended with ${result.exit_classification}${errorOutput(result.stderr_tail ?? "")}`;
 }
 
 export interface FixTask {

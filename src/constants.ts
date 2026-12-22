@@ -62,6 +62,9 @@ export const TIRION_MAX_MODEL_REQUESTS = 40;
 export const TIRION_SUPERVISOR_TIMEOUT_MS = (TIRION_TIMEOUT_S + 60) * 1_000;
 /** Tirion exit code for a lost provider connection: safe to rerun once. */
 export const TIRION_EXIT_CONNECTION_LOST = 75;
+/** Fixer: how much of a failed Tirion run's stderr goes into the step's error. */
+export const TIRION_STDERR_LINES = 20;
+export const TIRION_STDERR_MAX_CHARS = 1_500;
 
 /** Historian: lessons expire after this many days; this many are recalled into Tirion's prompt. */
 export const LESSON_TTL_DAYS = 90;

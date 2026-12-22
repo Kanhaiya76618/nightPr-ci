@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { DOCTOR_COMMAND_TIMEOUT_MS } from "../constants.js";
 import type { DockerBinary } from "../config/docker.js";
 import { checkSecrets } from "../config/secrets.js";
+import { tirionRuntime, type TirionRuntime } from "../config/tirion-runtime.js";
 import { ACTIONS_READ, STATUSES_READ } from "../schedule/ci-checks.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { OSV_QUERYBATCH_URL } from "../sentinel/adapters.js";
@@ -9,8 +10,8 @@ import { LiveGithub } from "../tools/github-live.js";
 import { sonarCloudClient } from "../verify/sonar-cloud.js";
 
 /**
- * `nightcrawler doctor`: can each live adapter be reached? Docker running, tirion, git and gitleaks on PATH,
- * every secret set, OSV up, and per repo: the GitHub token reads the target, its Actions runs and commit
+ * `nightcrawler doctor`: can each live adapter be reached? Docker running, tirion, git and gitleaks on PATH, tirion with
+ * the Fixer's environment, every secret set, OSV up, and per repo: the GitHub token reads the target, its Actions runs and commit
  * statuses, with no admin right and no workflow scope, and the SonarQube token is valid. Details name variables, never values.
  */
 export type DoctorStatus = "ok" | "fail";
@@ -23,11 +24,13 @@ export interface DoctorRow {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+/** Run a command; true when it exits 0. With `env`, the command gets exactly that environment. */
+export type RunCheck = (command: string, args: readonly string[], env?: Readonly<Record<string, string>>) => Promise<boolean>;
+
 export interface DoctorDeps {
   readonly config: Config;
   readonly env: Env;
-  /** Run a command; true when it exits 0. */
-  readonly run: (command: string, args: readonly string[]) => Promise<boolean>;
+  readonly run: RunCheck;
   readonly fetchImpl: typeof fetch;
   /** The docker binary resolved at start-up (never looked up on PATH). */
   readonly docker: DockerBinary;
@@ -46,10 +49,20 @@ const FINE_GRAINED_PREFIX = "github_pat_";
 const ok = (check: string, detail: string): DoctorRow => ({ check, status: "ok", detail });
 const fail = (check: string, detail: string): DoctorRow => ({ check, status: "fail", detail });
 
-/** The local tools a live case needs (Docker, tirion, git, gitleaks), one row each. */
-export async function toolRows(run: DoctorDeps["run"], docker: DockerBinary): Promise<DoctorRow[]> {
+/** The local tools a live case needs (Docker, tirion, git, gitleaks, tirion as the Fixer starts it), one row each. */
+export async function toolRows(run: RunCheck, docker: DockerBinary, tirion: TirionRuntime = tirionRuntime()): Promise<DoctorRow[]> {
   const rest = await Promise.all(TOOLS.map(async (t) => ((await run(t.command, t.args)) ? ok(t.check, "reachable") : fail(t.check, t.fix))));
-  return [await dockerRow(run, docker), ...rest];
+  return [await dockerRow(run, docker), ...rest, await tirionHeadlessRow(run, tirion)];
+}
+
+/** `tirion --version` with exactly the Fixer's non-secret environment. It does not log in to a model. */
+async function tirionHeadlessRow(run: RunCheck, tirion: TirionRuntime): Promise<DoctorRow> {
+  const check = "tirion headless";
+  if (!(await run(tirion.command, ["--version"], tirion.env))) {
+    return fail(check, `${tirion.command} --version fails with the Fixer's environment (${Object.keys(tirion.env).join(", ")})`);
+  }
+  const claude = tirion.claude === undefined ? "no claude CLI found, so a Claude plan won't work" : `claude at ${tirion.claude}`;
+  return ok(check, `${tirion.command} starts with the Fixer's environment; ${claude}`);
 }
 
 /** Docker at its resolved absolute path: missing, not running, or reachable. */
@@ -163,8 +176,8 @@ export function doctorTable(rows: readonly DoctorRow[]): string {
 }
 
 /** The real command runner: exit 0 within the timeout, no shell. */
-export function runCommand(command: string, args: readonly string[]): Promise<boolean> {
+export function runCommand(command: string, args: readonly string[], env?: Readonly<Record<string, string>>): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { timeout: DOCTOR_COMMAND_TIMEOUT_MS }, (error) => resolve(error === null));
+    execFile(command, [...args], { timeout: DOCTOR_COMMAND_TIMEOUT_MS, ...(env === undefined ? {} : { env: { ...env } }) }, (error) => resolve(error === null));
   });
 }

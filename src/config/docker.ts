@@ -12,7 +12,7 @@ export type DockerBinary = { readonly path: string } | { readonly error: string 
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-function isExecutableFile(file: string): boolean {
+export function isExecutableFile(file: string): boolean {
   try {
     accessSync(file, constants.X_OK);
     return statSync(file).isFile();

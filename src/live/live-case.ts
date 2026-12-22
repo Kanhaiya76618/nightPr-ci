@@ -19,7 +19,7 @@ import type { CaseCandidate } from "../schedule/sources.js";
 import { runTirion, type FixerRun, type FixerRunOptions } from "../tools/tirion.js";
 import { withSonarMcp } from "../verify/sonar-check.js";
 import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run-case.js";
-import { runCommand, toolRows } from "./doctor.js";
+import { runCommand, toolRows, type RunCheck } from "./doctor.js";
 import { ensureWorktree, fetchPullHead, git, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
 import { CASE_META_EVENT, metaDetail } from "../store/case-meta.js";
 import { livePorts, type LivePortsInput, type SonarMcpRunner } from "./ports.js";
@@ -35,7 +35,7 @@ import { liveScreenInput, liveSentinelPorts } from "./screen-input.js";
  */
 export interface LiveAdapters {
   /** Run a local tool check (`docker info`, `tirion --version`, ...); true on exit 0. */
-  readonly run: (command: string, args: readonly string[]) => Promise<boolean>;
+  readonly run: RunCheck;
   /** GitHub REST, OSV, package registries and SonarQube Cloud. */
   readonly fetchImpl: typeof fetch;
   /** The git remote of a target repo. */
@@ -265,7 +265,8 @@ function sonarOf(repo: Repo, token: string | undefined, adapters: LiveAdapters):
 function tirionOptionsOf(paths: Paths, ws: WorkspaceConfig, adapters: LiveAdapters): Omit<FixerRunOptions, "worktree" | "caseDir" | "task"> {
   return {
     sessionsFile: paths.subagentSessions(ws.id),
-    secretEnv: ws.secrets["modelKey"] === undefined ? [] : [ws.secrets["modelKey"]],
+    // Only these two secrets: the model key and the read-only token of the SonarQube MCP Server (skipped when unset).
+    secretEnv: [...(ws.secrets["modelKey"] === undefined ? [] : [ws.secrets["modelKey"]]), "SONARQUBE_TOKEN"],
     ...(adapters.tirionSettingsPath === undefined ? {} : { settingsPath: adapters.tirionSettingsPath }),
     ...(adapters.tirionMcpConfig === undefined ? {} : { mcpConfigFile: adapters.tirionMcpConfig }),
   };

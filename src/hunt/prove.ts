@@ -1,6 +1,7 @@
 import { FAILING_OUTPUT_MAX_CHARS } from "../constants.js";
 import { checkProofChangeSet, type GuardPolicy } from "../guard/rules.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
+import { tirionFailure } from "../tools/tirion.js";
 import { findingId, type Finding, type Lead } from "./finding.js";
 
 /**
@@ -61,7 +62,7 @@ export async function proveLead(lead: Lead, ports: ProofPorts, policy: GuardPoli
 async function proveOnce(lead: Lead, ports: ProofPorts, policy: GuardPolicy): Promise<Finding> {
   const tirion = await ports.writeProofTest(proofTask(lead));
   if (tirion.exit_classification !== "success") {
-    return suspected(lead, `Tirion ended with ${tirion.exit_classification}`);
+    return suspected(lead, tirionFailure(tirion));
   }
   const changeSet = await ports.readChangeSet();
   const violations = checkProofChangeSet(changeSet, policy);
