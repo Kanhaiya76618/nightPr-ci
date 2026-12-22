@@ -146,6 +146,41 @@ describe("LiveGithub retries", () => {
     expect(fake.comments.get(1)).toHaveLength(1);
   });
 
+  /** A connection that drops on the first `times` comment POSTs, before or after GitHub applied them. */
+  const dropping = (fake: FakeGithub, times: number, afterApply: boolean): typeof fetch => {
+    let left = times;
+    return async (input, init) => {
+      if (init?.method !== "POST" || left === 0) {
+        return fake.fetch(input, init);
+      }
+      left -= 1;
+      if (afterApply) {
+        await fake.fetch(input, init);
+      }
+      throw new TypeError("fetch failed");
+    };
+  };
+  const NOTE = `<!-- nightcrawler:${CASE}:report -->`;
+
+  it("retries a write whose connection dropped instead of calling it done", async () => {
+    const fake = withPr();
+    const gh = client(fake, dropping(fake, 1, false));
+    await gh.comment(1, `${NOTE}\nhello`);
+    expect(await gh.hasComment(1, NOTE)).toBe(true);
+  });
+
+  it("does not repeat a write that landed before the connection dropped", async () => {
+    const fake = withPr();
+    await client(fake, dropping(fake, 1, true)).comment(1, `${NOTE}\nhello`);
+    expect(fake.writes().length).toBe(1);
+  });
+
+  it("fails, never reports success, when GitHub can't be reached at all", async () => {
+    const fake = withPr();
+    await expect(client(fake, async () => { throw new TypeError("fetch failed"); }).comment(1, `${NOTE}\nhello`)).rejects.toThrow(/could not be reached/);
+    await expect(client(fake, async () => { throw new TypeError("fetch failed"); }).hasComment(1, NOTE)).rejects.toThrow(/could not be reached/);
+  });
+
   it("re-checks before retrying a write that failed with 5xx after it landed: no duplicate", async () => {
     const fake = withPr();
     fake.failures = [{ method: "POST", pathStartsWith: "/repos/o/r/issues/1/comments", status: 502, times: 1, afterApply: true }];

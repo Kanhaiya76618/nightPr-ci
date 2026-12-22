@@ -301,7 +301,7 @@ export class LiveGithub implements GithubPort {
       if (missing.includes(answer.status)) {
         return undefined;
       }
-      if (answer.status < 300) {
+      if (succeeded(answer.status)) {
         return answer.body;
       }
       const until = rateLimitUntil(answer, this.now());
@@ -324,14 +324,14 @@ export class LiveGithub implements GithubPort {
   private async write(method: string, path: string, body: Json, landed?: () => Promise<boolean>): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       const answer = await this.send(method, path, body);
-      if (answer.status < 300) {
+      if (succeeded(answer.status)) {
         return answer.body;
       }
       const wait = this.retryWait(answer, attempt, landed !== undefined);
       if (wait === undefined) {
         throw failure(method, path, answer.status);
       }
-      if (answer.status >= 500 && landed !== undefined && (await landed())) {
+      if (serverOrNetworkError(answer.status) && landed !== undefined && (await landed())) {
         return undefined;
       }
       await this.sleep(wait);
@@ -348,7 +348,7 @@ export class LiveGithub implements GithubPort {
     if (until !== undefined) {
       return Math.min(Math.max(until - now, GITHUB_RETRY_BASE_MS), GITHUB_RATE_LIMIT_MAX_WAIT_MS);
     }
-    const serverError = answer.status >= 500 || answer.status === 0;
+    const serverError = serverOrNetworkError(answer.status);
     return serverError && serverErrorsRetryable ? GITHUB_RETRY_BASE_MS * 2 ** (attempt - 1) : undefined;
   }
 
@@ -392,6 +392,15 @@ export class LiveGithub implements GithubPort {
     }
     return { status: response.status, body: parsed, headers: response.headers };
   }
+}
+
+/** `send` answers status 0 when the connection failed or timed out: that is never a success. */
+function succeeded(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+function serverOrNetworkError(status: number): boolean {
+  return status >= 500 || status === 0;
 }
 
 /** When a secondary or primary rate limit lifts (retry-after, else the reset time). Undefined when not a rate limit. */
