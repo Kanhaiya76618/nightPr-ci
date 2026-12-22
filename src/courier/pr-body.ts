@@ -104,7 +104,7 @@ export function buildPrBody(input: PrBodyInput): string {
   return [
     `NightCrawler draft fix for case ${inline(input.caseId)}.`,
     ...sections.map((s) => s.join("\n")),
-    "**Merged by a person into main.** NightCrawler can only merge this into `night-integration`, after its gates pass.",
+    "**Only a person merges into main.** NightCrawler can only merge this into `night-integration`, after its gates pass.",
   ].join("\n\n");
 }
 

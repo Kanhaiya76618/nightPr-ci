@@ -57,7 +57,7 @@ describe("the PR body", () => {
     expect(body).toContain("**Tests ×3**: passed (`3 of 3 runs passed`)");
     expect(body).toContain("**Sonar check**: skipped (`MCP server down`)");
     expect(body).toContain("**SonarQube Cloud gate**: failed (`new_coverage=41`)");
-    expect(body).toContain("Merged by a person into main");
+    expect(body).toContain("Only a person merges into main");
     expect(body).toContain("PR #41");
   });
 
