@@ -33,7 +33,7 @@ What each part does, where it lives and which Omega construct it uses. Overview:
 | Historian: closed PRs with files and reviews (read-only, ETags), facts, lessons from a `tools: []` model step, stored per workspace and repo; top lessons go into Tirion's prompt and a "Learned from" list into PR text | `src/memory/` | `FileMemoryStore`, `createTenantScopedMemoryStore`, `createProvenanceStampingMemoryStore`, `createExplainableMemoryStore`, `createMemoryWriteGate` |
 | Morning report from the night log, written once (`nightcrawler report <ws> [night]`) | `src/report/` | journaled activity |
 | Read-only Fastify API over a SQLite read model (`state/nc.sqlite`), workspace from the token, SSE with `Last-Event-ID` | `src/api/`, `src/store/read-model.ts` | |
-| UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D (3D in M4b) | `ui/` | |
+| UI v1: Dashboard, Stage View, Case page, Night Theatre text view, Glim in 2D | `ui/` | |
 
 ## M3.5 (live wiring)
 

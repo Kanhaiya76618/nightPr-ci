@@ -735,32 +735,15 @@ for the next night. No agent ever waits for a person.
 
 ## 20. Glim, the guide (v3.1)
 
-A guide that sits in the corner of every page and tells a developer what the crew is doing, the way a
-coding agent shows its work as it goes. It's our own character: a **glow-worm** on night shift (a
-"nightcrawler" is a worm).
+A guide that tells a developer what the crew is doing, the way a coding agent shows its work as it goes. The first
+plan was a 3D glow-worm; we replaced it with a flat, blocky 2D figure that is lighter and easier to read. How to build
+it: [`guide-character`](../.agents/skills/guide-character/SKILL.md).
 
 ### 20.1 Look
-- **Body:** seven rounded, frosted-glass segments that get smaller toward the tail. Each segment is one
-  stage (Trigger → Deliver) and glows with that stage's status for the case in view:
-  - done: green;
-  - running: amber, pulsing;
-  - needs a person: amber, blinking;
-  - failed: red;
-  - skipped: dim grey;
-  - not started: unlit.
-
-  The body *is* the pipeline graph.
-- **Head:** matte ink-violet, with a wide dark visor like a terminal screen. The eyes are two soft
-  rounded bars on the visor. Expressions come from the eye shapes alone, with no mouth or eyebrows:
-  - `^ ^` happy;
-  - `– –` asleep;
-  - `o o` surprised;
-  - `> <` alarmed;
-  - a blinking cursor `▍` while thinking.
-- **Headlamp:** a small lamp on the forehead, warm white normally and red while Sentinel has a commit in
-  quarantine.
-- **Badge:** a crescent-moon notch in the visor's corner.
-- **No limbs.** Poses come from the body: arch, wiggle, curl, hop.
+- **Figure:** a charcoal cube with one wide visor, two square yellow eyes and stubby legs, drawn once in SVG and posed
+  (stand, hop, sit, type, sip, wave, cheer). It carries a lantern.
+- **On a case:** it stands above the current stage and hops to the next one when a stage passes.
+- **Night desk:** with no case open it sits at a desk with a laptop, a mug of coffee, a window and a clock.
 
 ### 20.2 Why it's unique
 We compared it with well-known characters and avoided their signature traits:
@@ -769,27 +752,21 @@ We compared it with well-known characters and avoided their signature traits:
 - The old Office assistant: paperclip with eyes and eyebrows.
 - GitHub's octopus-cat mascot, and owls.
 
-The colours, the silhouette and the segments-as-pipeline idea are ours. Before the demo, do a quick
-image search for "glow worm mascot" and change any detail that looks close.
+The colours, the silhouette and the lantern are ours.
 
-### 20.3 Moods (driven by events through one pure function)
-| Event | Mood and motion | Bubble (always a narration event) |
+### 20.3 Moods
+| State | Glim | What it says |
 |---|---|---|
-| idle | slow breathing glow, blinks, sways | none, or the last narration |
-| stage running | ripple from head to tail; that segment pulses | the narration for that step |
-| model or Tirion call | head tilts, cursor eyes | "Tirion is fixing `OwnerController.java` …" with its source |
-| waiting for SonarQube | looks up, slow pulse | "Waiting for SonarQube's PR analysis" |
-| gate passed / case done | segments flash green tail to head, small hop, `^ ^` | the result line |
-| failed | droops and dims, the failed segment red | what failed, with the log link |
-| needs you | raises its head, lamp blinks amber | the "Needs you" item |
-| Sentinel quarantine | lamp red, body curls into an S, `> <` | "Quarantined commit a1b2c3d: look-alike author" |
-| live stream lost (crash) | curls into a ring, `– –`, slow "z" | "Connection lost, waiting for the crew" |
-| resumed | stretches and wakes | "Picked up at Verify (stage 6 of 7). Skipped 5 finished steps." |
+| stage running | stands at that stage; types at the desk | the narration for that step |
+| stage passed | hops to the next stage | what passed and why, then what comes next |
+| case done | cheers | "All seven stages are done." |
+| failed | sits with a red sign | the stage and the reason |
+| needs you | stands and waves | "<Stage> needs you. See the Needs you link." |
+| live stream lost | eyes closed | the connection state |
+| idle | sips coffee | the crew status |
 
-`guideState(events) → { mood, segments[7], bubble, lamp }` is a pure function with unit tests.
-Glim says only what is in the event stream: every bubble is a narration event with its source link, so it
-can't make things up (the honesty rule). Clicking Glim answers "What are you doing?" with the current
-step and its sources.
+`glimPose` and `glimBubble` (`ui/src/guide/glim-pose.ts`) are pure functions with unit tests. Glim says only the crew's
+own narration plus a few fixed lines, so it can't make things up.
 
 ### 20.4 Tour
 On a first visit (remembered per user), Glim walks through five stops:
@@ -802,21 +779,9 @@ On a first visit (remembered per user), Glim walks through five stops:
 Skip and Esc always work.
 
 ### 20.5 Build and performance
-- **Code:** `ui/src/guide/`, using React, `three` and `@react-three/fiber`. Geometry is procedural only
-  (spheres and capsules, about 5k triangles), so there are no model files, textures or fonts to license.
-  The new dependencies go through the supply-chain check.
-- **Rendering cost:**
-  - one canvas of about 200×200 px, lazy-loaded as its own chunk;
-  - device pixel ratio capped at 1.5;
-  - renders on demand when idle, and at ≤ 30 fps while animating;
-  - stops when the tab is hidden.
-- **2D fallback:** an SVG Glim driven by the same function, used without WebGL, with
-  `prefers-reduced-motion`, or when the user turns animation off. The 2D version ships first (M3), the 3D
-  one in M4.
-- **No server cost:** Glim runs entirely in the browser and is driven by the SSE stream the page
-  already has, so it adds no server work and no lag however many people watch.
-- **Accessibility:**
-  - Glim is a button;
-  - bubbles are mirrored in an `aria-live="polite"` region;
-  - segment meaning is also in text ("Stage 6 of 7, Verify: running");
-  - colours are always paired with an icon or label.
+- **Code:** `ui/src/guide/`, SVG and CSS only: no image files, no 3D library, no extra dependency.
+- **Motion:** transform and opacity only; paused in a hidden tab, calm after a minute without change, off with
+  `prefers-reduced-motion`. "Hide Glim" hides it everywhere.
+- **No server cost:** it is driven by the SSE stream the page already has.
+- **Accessibility:** Glim has a text label, bubbles are in an `aria-live="polite"` region, and colours are always
+  paired with an icon or label.

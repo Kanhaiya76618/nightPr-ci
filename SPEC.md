@@ -42,9 +42,8 @@ Findings and sources: [`docs/research.md`](docs/research.md) §8.
    until its lease window ends (30 s by default).
 8. **Target chosen:** petclinic at `a50bfb6` (Spring Boot 3.3.5, November 2024, Java 17). Patch and minor
    upgrades are night work; Spring Boot 4 is the major upgrade, parked with a migration plan.
-9. **Glim, the guide:** a 3D glow-worm in the corner of every page. Its seven glowing segments are the
-   case's seven stages, and it says only what the crew logged, with a link to the source
-   (`docs/architecture.md` §20, skill `guide-character`).
+9. **Glim, the guide:** a flat, blocky 2D character that walks along the case's seven stages and says only what the
+   crew logged (`docs/architecture.md` §20, skill `guide-character`). It replaced the 3D version first planned.
 10. **The 6-hour run** needs the Mac awake with the lid **open** (`caffeinate -dims`), or a small Linux
     VM. A closed MacBook lid puts the machine to sleep even with `caffeinate`.
 
@@ -659,39 +658,24 @@ nightPr-ci/
 ├─ .env.example
 ├─ .agents/skills/            # project skills read by Tirion (.claude/skills links here): Omega, Tirion worker, SonarQube gate, durability, guard, multi-tenant, report, Sentinel, bug hunt, Witness/Theatre, guide
 ├─ src/
-│  ├─ index.ts                # CLI: start | stop | run-now | restart-from <case> <stage> | replay <case> | plug-test
-│  ├─ supervisor/             # process supervisor, host lock, lease cleanup
-│  ├─ crew/                   # agent specs + roster
-│  ├─ workflow/               # case workflow definition, checkpoint saver, resume
-│  ├─ stages/                 # trigger, screen, reproduce, investigate (+bisect), change, verify, deliver
-│  ├─ sentinel/               # Screen checks: identity, imposter commits, tripwires, exfil patterns, gitleaks, OSV
-│  ├─ memory/                 # Historian: PR reader, lesson extraction, Omega memory store per workspace
-│  ├─ hunt/                   # Hunter: leads, proof runs, findings, PR review builder
-│  ├─ witness/                # app + Chromium containers, journeys runner, screencast, evidence
-│  ├─ theatre/                # narration events, frame index, replay API
-│  ├─ queue/                  # Omega work queue wrapper, fairness caps
-│  ├─ schedule/               # Watchman schedule per workspace
-│  ├─ guard/                  # authorizers, rules, audit ledger
-│  ├─ tools/                  # docker, git, tirion, sonar, github (allowed actions), evals, notify
-│  ├─ tenancy/                # workspaces, members, secrets (encrypted), budgets
-│  ├─ schemas/                # Zod schemas for handoffs, config and state
-│  ├─ store/                  # SQLite helpers, read-model projector, fingerprints
-│  ├─ report/                 # morning report builder
-│  └─ api/                    # Fastify HTTP + SSE + auth
-├─ ui/                        # Vite + React Jenkins-style UI (incl. Night Theatre and player)
+│  ├─ index.ts                # CLI: start | stop | run-now | restart-from | report | doctor | plug-test
+│  ├─ supervisor/             # process supervisor, host lock, children exit with it
+│  ├─ queue/, schedule/, worker/, control/   # fair queue, Watchman and nightly schedule, workers, stop and restart requests
+│  ├─ workflow/, stages/      # the case workflow, checkpoints and resume; the seven stages
+│  ├─ sentinel/, guard/       # Screen checks; authorizers, rules and audit ledger
+│  ├─ reproduce/, investigate/   # container test runs and flaky detection; diagnosis and Night Bisect
+│  ├─ verify/, courier/       # gates, eval and promotion; the allowed GitHub actions and PR text
+│  ├─ memory/, hunt/, witness/   # Historian lessons; bug hunt with proof tests; Chromium journeys
+│  ├─ tools/, live/, replay/  # Tirion, GitHub and changesets; live adapters; recorded adapters
+│  ├─ config/, schemas/, store/, log/   # settings and secrets, Zod schemas, read model, night log
+│  ├─ report/, api/, cli/     # morning report, Fastify HTTP + SSE, console output
+│  └─ plugtest/               # the kill -9 test
+├─ ui/                        # Vite + React console
 ├─ witness/journeys/<repo>/   # Playwright journeys per target repo
-├─ runs/                      # JSONL logs (demo workspace committed)
-├─ reports/                   # morning reports (committed)
-├─ state/                     # git-ignored except samples
-├─ replays/
-├─ evidence/                  # demo workspace's screenshots and videos (committed, size-capped)
-├─ test/                      # unit + integration tests (guard, fingerprints, idempotency, resume, tenancy, fairness)
-└─ docs/
-   ├─ architecture.md
-   ├─ research.md
-   ├─ threat-model.md         # what Sentinel and the guard defend against, with sources
-   ├─ pull-the-plug.md        # exact steps for judges
-   └─ feedback-notes.md       # running notes for the Tirion/Omega feedback form
+├─ replays/                   # the recorded case for keyless runs
+├─ test/                      # unit and integration tests
+├─ docs/                      # architecture, threat-model, pull-the-plug, build-status, research, feedback-notes
+└─ (git-ignored at run time)  # state/, runs/, work/, cache/, evidence/, .nightcrawler/
 ```
 
 **Tests that must exist** (they also feed Sonar coverage): guard refuses test edits, secrets, big
@@ -734,9 +718,9 @@ caps set, webhook tested, `git pull` on both repos, start with `nightcrawler sta
 
 ## 17. Submission checklist
 
-- [ ] Public repo with LICENSE, created during the hackathon
-- [ ] README: what it does, how to run, pull-the-plug steps, seeded breaks disclosed (including the harmless Sentinel test commit), tools used (Tirion main; Claude Code listed)
-- [ ] SonarQube Cloud link, quality gate passing on `main` (gate not changed)
+- [x] Public repo with LICENSE, created during the hackathon
+- [x] README: what it does, how to run, pull-the-plug steps, seeded breaks disclosed (including the harmless Sentinel test commit), tools used (Tirion main; Claude Code listed)
+- [x] SonarQube Cloud link, quality gate passing on `main` (gate not changed)
 - [ ] `runs/` log showing 6+ hours in a row unattended
 - [ ] Demo video ≤ 3 min: Tirion building, agents working, pull-the-plug
 - [ ] Feedback form on Tirion and Omega
@@ -856,6 +840,8 @@ Keep SonarQube checks passing.
 ```
 
 ### M4b: Glim, the guide (3D)
+Kept as the prompt we used. The 3D body was later replaced by the 2D figure in `docs/architecture.md` §20.
+
 ```
 Read AGENTS.md, SPEC.md §12, docs/architecture.md §20 and .agents/skills/guide-character/SKILL.md.
 Build Glim in ui/src/guide/: reuse the guideState function from M3 (pure, tested), then a 3D body with

@@ -59,11 +59,12 @@ side effects: push 1, pr 1, comment 1, label 1, merge 1, pr-body 1
 duplicates: 0
 ```
 
-To see the same case in the web UI at `http://127.0.0.1:8787`, set `NC_API_TOKENS=<any-token>=petclinic-team`, then:
+To watch the same case in the web UI, start the crew with a sign-in token of your choice (here `demo-token`), open
+`http://127.0.0.1:8787` and enter that token:
 
 ```bash
 npm run build && npm run build:ui
-node dist/index.js start
+NC_API_TOKENS="demo-token=petclinic-team" node dist/index.js start
 node dist/index.js run-now petclinic-team petclinic-night   # in a second terminal
 node dist/index.js stop
 ```

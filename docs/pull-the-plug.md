@@ -26,7 +26,7 @@ It ends with `duplicates: 0` and exit code 0, or it fails with the problems it f
    `started`, is taken over, and its check-before-act finds the PR already open and reuses it.
 7. It prints the resume line, for example
    `Resumed case 3523ccf763b4 at Verify (stage 6 of 7). Skipped 5 finished stages and 22 finished steps.`
-8. It counts side effects (push, PR, comment, label: exactly one each) and journal steps that succeeded
+8. It counts side effects (push, PR, PR body update, comment, label, merge: exactly one each) and journal steps that succeeded
    more than once, then prints `duplicates: <n>`.
 
 ## With the real DockerSandbox (`--docker`)
@@ -64,4 +64,12 @@ checkpoint (temp file + fsync + rename), each side effect is a journaled Omega a
 names the workspace, and each GitHub write is preceded by a read (check-before-act).
 
 Replay mode stands in for GitHub, Docker and Tirion with recorded results; the kill, restart, queue,
-checkpoints and journal are all real. The live version against GitHub arrives in M3.
+checkpoints and journal are all real.
+
+## Live, against real GitHub
+
+On 2026-12-22 the whole crew was killed with `SIGKILL` while Verify was inside its SonarQube check on case
+`08f45ca93452`. It resumed at Verify, skipped 26 finished steps, repeated only the interrupted check, and left one PR,
+one commit and one crew comment ([PR 4](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/4)). An earlier
+kill that day hit only the supervisor and left its workers running; since commit `0a276cb` they exit with it
+(`test/supervisor-killed.test.ts`).
