@@ -51,6 +51,8 @@ export interface RunCaseDeps {
   /** The outside world; default: the recording's replay ports. */
   readonly ports?: CasePorts;
   readonly policy?: GuardPolicy;
+  /** The repo's `sonar.gate` (default: required). */
+  readonly sonarGate?: "required" | "advisory";
 }
 
 export interface CaseOutcome {

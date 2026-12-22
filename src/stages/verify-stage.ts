@@ -8,7 +8,7 @@ import { ChangeSetSchema, TestRunSchema, type ChangeSet } from "../schemas/case.
 import { caseBranch } from "../tools/github-port.js";
 import { buildFixTask, tirionFailure } from "../tools/tirion.js";
 import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
-import { decide, type GateResult } from "../verify/promotion.js";
+import { decide, isUnanswered, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
 import { healedRun } from "../reproduce/self-heal.js";
 import { currentFailingOutput, healRoundsOf, healSteps } from "./early-stages.js";
@@ -47,7 +47,10 @@ export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObj
     if (n > 1 && changeSet === undefined) {
       break;
     }
-    attempt = await runAttempt(ctx, args, n, changeSet);
+    const opened: number = attempt?.prNumber ?? 0;
+    const next = await runAttempt(ctx, args, n, changeSet);
+    // A retry that fails before its push still belongs to the PR the first attempt opened.
+    attempt = next.prNumber === 0 ? { ...next, prNumber: opened } : next;
     steps += attempt.gates.length;
     if (!attempt.failed) {
       break;
@@ -71,7 +74,7 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
     { id: "guard", status: violations.length === 0 ? "passed" : "failed", detail: violations.length === 0 ? "diff within the rules" : violations.map((v) => v.rule).join(", ") },
     { id: "tests_x3", status: failedRuns.length === 0 ? "passed" : "failed", detail: `${runs.length - failedRuns.length} of ${runs.length} runs passed` },
     ...(await witnessGate(ctx, args, n, changeSet.headSha)),
-    { id: "sonar_check", status: sonar.status, detail: sonar.reason },
+    { id: "sonar_check", status: sonar.status, detail: sonar.reason, required: sonarRequired(ctx) },
     ...sonarIssueGate(ctx, sonar),
   ];
   const localFailed = gates.some((g) => g.status === "failed");
@@ -84,11 +87,27 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
   const cloud = CloudSchema.parse(remote.results["cloud-gate"]);
   const evalResult = remote.results["eval"] as unknown as EvalResult;
   gates.push(
-    { id: "cloud_gate", status: cloud.status === "passed" ? "passed" : "failed", detail: cloud.reason },
+    // No answer is not a failure of the fix (Tirion can't repair it), and never a pass.
+    { id: "cloud_gate", status: cloud.status === "timed_out" ? "skipped" : cloud.status, detail: cloud.reason, required: sonarRequired(ctx) },
     { id: "eval", status: evalResult.passed ? "passed" : "failed", detail: `score ${evalResult.score.toFixed(2)}: ${evalResult.questions.filter((q) => q.score < 1).map((q) => q.reason).join("; ") || "all questions met"}` },
   );
   const failed = gates.some((g) => g.status === "failed");
   return { gates, failed, feedback: feedbackOf(gates, ""), prNumber, headSha: changeSet.headSha };
+}
+
+/** `sonar.gate` in nightcrawler.yml: a skipped Sonar gate parks the case, unless the repo says `advisory`. */
+function sonarRequired(ctx: CaseContext): boolean {
+  return ctx.sonarGate !== "advisory";
+}
+
+/** Why the fix waits for a person, gate by gate; "" when nothing holds it back. */
+function parkedReason(gates: readonly GateResult[]): string {
+  return gates.flatMap((g) => {
+    if (g.status === "failed") {
+      return [`${g.id} failed: ${g.detail}`];
+    }
+    return isUnanswered(g) ? [`${g.id} is required but was skipped: ${g.detail}`] : [];
+  }).join("; ");
 }
 
 /**
@@ -221,10 +240,17 @@ async function finish(ctx: CaseContext, attempt: Attempt | undefined, steps: num
     },
   ], { taskSuffix: "promotion", epochId: "decide" });
   const decision = z.object({ decision: z.string(), receiptStatus: z.string() }).parse(promotion.results["decide-promotion"]);
-  const cloudGatePassed = gates.some((g) => g.id === "cloud_gate" && g.status === "passed");
-  const ok = decision.decision === "promote" && attempt?.failed === false;
+  const cloud = gates.find((g) => g.id === "cloud_gate");
+  const cloudGatePassed = cloud?.status === "passed";
+  const ok = decision.decision === "promote" && attempt?.failed === false && !gates.some(isUnanswered);
+  // The merge needs the Cloud gate's own pass, whatever `sonar.gate` says (Courier's merge precondition).
+  const unmerged = cloudGatePassed ? "" : `not merged: cloud_gate was skipped: ${cloud?.detail ?? "it did not run"}`;
+  const parked = ok ? unmerged : parkedReason(gates) || `promotion kernel said ${decision.decision}`;
+  if (!ok) {
+    ctx.log.write({ caseId: ctx.payload.caseId, agent: "Verifier", stage: "verify", event: "case.needs_person", detail: parked });
+  }
   const summary = gates.map((g) => `${g.id} ${g.status}`).join(", ");
-  const why = ok ? `all gates passed (${summary}); promotion kernel said promote` : `parked: ${summary}; promotion kernel said ${decision.decision}`;
+  const why = ok ? `no gate holds it back (${summary}); promotion kernel said promote` : `parked: ${parked} (${summary}); promotion kernel said ${decision.decision}`;
   narrate(ctx, "verify", ok ? `Proof receipt: promote PR #${attempt?.prNumber ?? 0}` : "Fix parked for a person", why, "verify/decide-promotion");
   return output("verify", ok ? "done" : "needs_person", why, { steps: steps + 1, replayed: promotion.replayed, results: {} }, {
     prNumber: attempt?.prNumber ?? 0,
@@ -233,6 +259,7 @@ async function finish(ctx: CaseContext, attempt: Attempt | undefined, steps: num
     cloudGatePassed,
     receipt: decision.receiptStatus,
     gates: summary,
+    parked,
   });
 }
 

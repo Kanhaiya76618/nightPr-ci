@@ -87,6 +87,8 @@ export interface CaseContext {
   readonly ports: CasePorts;
   readonly audit: OmegaAuditLogStore;
   readonly policy: GuardPolicy;
+  /** The repo's `sonar.gate`. Unset means required: only an explicit `advisory` lets a skipped Sonar gate through. */
+  readonly sonarGate?: "required" | "advisory";
   readonly flags: CaseFlags;
   /** Ask the Detective once more: its invalid answer and the validation error in, a new answer out. */
   readonly askDetective?: (answer: string, error: string) => Promise<string>;

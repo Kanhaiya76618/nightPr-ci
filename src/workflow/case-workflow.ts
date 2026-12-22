@@ -114,6 +114,7 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
           cloudGatePassed: "{{nodes.verify.content.cloudGatePassed}}",
           headSha: "{{nodes.verify.content.headSha}}",
           gates: "{{nodes.verify.content.gates}}",
+          parked: "{{nodes.verify.content.parked}}",
           findings: "{{nodes.change.content.findings}}",
         },
       }),

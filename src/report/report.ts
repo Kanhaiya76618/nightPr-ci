@@ -51,7 +51,7 @@ function outcomeOf(lines: readonly LogLine[]): { outcome: CaseOutcome; why: stri
   if (why.includes("merged into")) {
     return { outcome: "fixed", why };
   }
-  return why.includes("stays a draft") ? { outcome: "parked", why } : { outcome: "report_only", why };
+  return why.includes("stays a draft") || why.startsWith("fix parked") ? { outcome: "parked", why } : { outcome: "report_only", why };
 }
 
 /** One summary per case in the log, in first-seen order. */

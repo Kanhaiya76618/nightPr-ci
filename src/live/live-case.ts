@@ -125,7 +125,7 @@ export async function runLiveCase(payload: CasePayload, deps: LiveCaseDeps): Pro
     const built = await buildLiveCase(payload, deps, checked);
     return await runCase(payload, {
       paths: deps.paths, journal: deps.journal, log: deps.log, github: built.github, ports: built.ports,
-      detective: built.detective, policy: built.policy,
+      detective: built.detective, policy: built.policy, sonarGate: checked.repo.sonar?.gate ?? "required",
       ...(deps.drain === undefined ? {} : { drain: deps.drain }),
       ...(deps.announce === undefined ? {} : { announce: deps.announce }),
     });

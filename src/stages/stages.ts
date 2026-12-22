@@ -82,12 +82,16 @@ function deliverWhy(args: StageArgs, prNumber: number, merged: boolean, kind: st
   if (args["outcome"] === "could_not_run") {
     return "infra_error: the tests could not run (Needs you)";
   }
+  const parked = optString(args["parked"]);
+  if (prNumber === 0 && parked !== undefined) {
+    return `fix parked, no PR opened: Needs you: ${parked}`;
+  }
   if (prNumber === 0) {
     return `report-only case (kind ${kind})`;
   }
   return merged
     ? `PR #${prNumber} merged into ${INTEGRATION_BRANCH}; waiting for a person to review`
-    : `PR #${prNumber} stays a draft (promotion: ${optString(args["promotion"]) ?? "none"}): Needs you`;
+    : `PR #${prNumber} stays a draft (promotion: ${optString(args["promotion"]) ?? "none"}): Needs you${parked === undefined ? "" : `: ${parked}`}`;
 }
 
 function prSteps(ctx: CaseContext, prNumber: number, args: StageArgs, merge: boolean): StageStep[] {

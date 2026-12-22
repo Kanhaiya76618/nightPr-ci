@@ -208,7 +208,9 @@ know is bad:
    evidence saved (§19).
 4. The Sonar check: the SonarQube MCP Server's `analyze_code_snippet` on each changed file, at the base
    and at the fix. Any new issue of major severity or worse fails the gate. Our code runs it, not Tirion.
-   If the server is unreachable the gate is `skipped` (grey) and Gate 5 still decides. For an
+   If the server is unreachable the gate is `skipped` (grey), never passed: with `sonar.gate: required` (the default)
+   the PR stays a draft and the case waits in Needs you with the reason; with `advisory` it is only recorded. The same
+   goes for a Cloud gate that gave no answer, and the merge itself always needs the Cloud gate's pass. For an
    organization with Vortex (paid), Tirion's `vortex.analysis.change_status == "clean"` is also required.
 5. Push a new commit to `nightcrawler/<caseId>` (never force-push; a retry adds a commit).
 6. Open a **draft** PR targeting `night-integration` (check-before-act on head branch).
