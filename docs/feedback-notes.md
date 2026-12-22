@@ -110,3 +110,10 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 
 - 2026-12-18: `ai-evaluation` was renamed `agent-learning-kit`; old READMEs still show the old name.
   Custom LLM-as-judge is documented for Python, not TypeScript.
+
+## GitHub (not a sponsor, but it shaped the design)
+
+- 2026-12-22: fine-grained personal access tokens offer no "Checks" permission, so
+  `GET /commits/{ref}/check-runs` is refused for a token scoped to one repo. We read CI from the Actions
+  runs API (`Actions: read`) and commit statuses (`Commit statuses: read`) instead. The refusal looked like
+  "no branch" in our first version; the Watchman now checks the branch first and names the missing permission.
