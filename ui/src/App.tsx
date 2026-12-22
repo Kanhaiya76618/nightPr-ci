@@ -19,6 +19,7 @@ import { crewStateOf } from "./guide/glim-pose.js";
 import { logoState } from "./brand/LogoMark.js";
 import { href } from "./route.js";
 import { GlimContext, type DeskSource } from "./guide/glim-context.js";
+import { ColumnResizer, useCasesWidth } from "./ui/ColumnResizer.js";
 import { SignIn, type SignInFailure } from "./ui/SignIn.js";
 import { useLoad } from "./ui/useLoad.js";
 
@@ -182,6 +183,7 @@ function Console({ route, workspaces, onSignOut, onAccessEnded, theme, onTheme, 
   const repos = [...new Set((cases ?? []).flatMap((c) => (c.repo === undefined ? [] : [c.repo])))];
   const noCaseOpen = route.tab === "stages" || route.tab === "console" || route.tab === "report";
   const desk = useDeskSource(ws, cases, log, reducedMotion);
+  const casesWidth = useCasesWidth();
   return (
     <GlimContext.Provider value={{ hidden: glimHidden, desk }}>
     <div className="app">
@@ -192,8 +194,9 @@ function Console({ route, workspaces, onSignOut, onAccessEnded, theme, onTheme, 
         logoCrew={logoState({ busy: executors.some((e) => e.busy), stopping: desk.state.stopping, needsYou: desk.state.needsYou })} needsYou={desk.state.needsYou}
         theme={theme} onTheme={onTheme} glimHidden={glimHidden} onGlim={onGlim} onSignOut={onSignOut}
       />
-      <div className="layout">
+      <div className={casesWidth.resizing ? "layout layout-resizing" : "layout"} style={casesWidth.style}>
         <CasesColumn ws={ws} cases={cases} lines={log.lines} {...(caseId === undefined ? {} : { selected: caseId })} />
+        <ColumnResizer {...casesWidth.props} />
         <main id="main" className="main">
           <Tabs route={route} ws={ws} {...(caseId === undefined ? {} : { caseId })} />
           <div className="view">
