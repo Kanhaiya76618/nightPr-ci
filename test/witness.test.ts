@@ -38,12 +38,12 @@ describe("Witness containers", () => {
       expect(args).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit"]));
       expect(args.filter((a) => a === "-e" || a.startsWith("--env"))).toEqual([]);
     }
-    expect(p.app).toEqual(expect.arrayContaining(["--network-alias", "app", "--read-only", "-v", "/work/target:/app:ro"]));
+    expect(p.app).toEqual(expect.arrayContaining(["--network-alias", "target-app", "--read-only", "-v", "/work/target:/app:ro"]));
     expect(p.browser).toEqual(expect.arrayContaining(["--network-alias", "browser", PLAYWRIGHT_IMAGE]));
     expect(PLAYWRIGHT_IMAGE).toBe("mcr.microsoft.com/playwright:v1.65.1-noble");
     expect(p.runner).toContain(PLAYWRIGHT_IMAGE);
     expect(p.runner.join(" ")).toContain("ws://browser:3000/");
-    expect(p.runner.join(" ")).toContain("http://app:8080");
+    expect(p.runner.join(" ")).toContain("http://target-app:8080");
     expect(p.runner.join(" ")).toContain(`--workspace ${WS} --case ${CASE}`);
     expect(p.cleanup).toEqual([["rm", "-f", p.appName, p.browserName], ["network", "rm", p.network]]);
   });

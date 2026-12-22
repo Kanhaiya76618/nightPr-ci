@@ -125,3 +125,9 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
   `GET /commits/{ref}/check-runs` is refused for a token scoped to one repo. We read CI from the Actions
   runs API (`Actions: read`) and commit statuses (`Commit statuses: read`) instead. The refusal looked like
   "no branch" in our first version; the Watchman now checks the branch first and names the missing permission.
+
+- 2026-12-22 (SonarQube MCP Server, latest image): `analyze_code_snippet` now takes `fileContent` + `language`
+  (+ optional `projectKey`, `scope`) and rejects the old `codeSnippet`/`fileName` call with "property 'fileName'
+  is not defined in the schema". The first call after start also answers "Server initialization is taking longer
+  than expected" (as `isError`), so a client must retry. A versioned changelog note for the argument rename would
+  have saved us a failed night run.

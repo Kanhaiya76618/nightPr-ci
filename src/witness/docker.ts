@@ -4,6 +4,9 @@
  * image. Nothing is published to the host, nothing inherits our environment, and every container drops all
  * capabilities. The Playwright server has no authentication, which is why it never leaves the network.
  */
+/** The app container's name on the witness network. Not "app": .app is an HSTS-preloaded TLD, so Chromium forces https. */
+export const APP_HOST = "target-app";
+
 export const PLAYWRIGHT_IMAGE = "mcr.microsoft.com/playwright:v1.65.1-noble";
 export const PLAYWRIGHT_SERVER_PORT = 3000;
 
@@ -47,7 +50,7 @@ export function witnessPlan(input: WitnessPlanInput): WitnessPlan {
   return {
     network, appName, browserName,
     createNetwork: ["network", "create", "--internal", network],
-    app: ["run", "-d", "--name", appName, ...onNet, "--network-alias", "app", ...HARDENING,
+    app: ["run", "-d", "--name", appName, ...onNet, "--network-alias", APP_HOST, ...HARDENING,
       "--read-only", "--tmpfs", "/tmp", "-v", `${input.appDir}:/app:ro`, input.appImage, ...input.appCommand],
     browser: ["run", "-d", "--name", browserName, ...onNet, "--network-alias", "browser", "--init", "--ipc=host", ...HARDENING,
       "--user", "pwuser", "-v", `${input.playwrightDir}:/pw:ro`, PLAYWRIGHT_IMAGE,
@@ -55,7 +58,7 @@ export function witnessPlan(input: WitnessPlanInput): WitnessPlan {
     runner: ["run", "--rm", ...onNet, "--init", ...HARDENING,
       "-v", `${input.runnerDir}:/nc:ro`, "-v", `${input.playwrightDir}:/node_modules/playwright-core:ro`,
       "-v", `${input.journeysDir}:/journeys:ro`, "-v", `${input.evidenceDir}:/evidence`, PLAYWRIGHT_IMAGE,
-      "node", "/nc/witness/runner.js", "--browser", `ws://browser:${PLAYWRIGHT_SERVER_PORT}/`, "--base-url", `http://app:${input.appPort}`,
+      "node", "/nc/witness/runner.js", "--browser", `ws://browser:${PLAYWRIGHT_SERVER_PORT}/`, "--base-url", `http://${APP_HOST}:${input.appPort}`,
       "--journey", `/journeys/${input.journey}.ts`, "--name", input.journey, "--label", input.label, "--evidence", "/evidence",
       "--workspace", input.workspaceId, "--case", input.caseId],
     cleanup: [["rm", "-f", appName, browserName], ["network", "rm", network]],

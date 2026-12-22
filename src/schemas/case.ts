@@ -116,7 +116,7 @@ export type ReplayCase = z.infer<typeof ReplayCaseSchema>;
 
 /** The fields we read from Tirion's `--format result-json` (docs/research.md §3). */
 export const TirionResultSchema = z.object({
-  final_text: z.string(),
+  final_text: z.string().default(""), // absent when a session fails before any model text
   outcome: z.object({ status: z.string() }),
   exit_classification: z.enum([
     "success",

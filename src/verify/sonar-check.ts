@@ -72,6 +72,36 @@ export function parseAnalysis(text: string): SonarIssue[] {
   return AnalysisSchema.parse(JSON.parse(text)).issues.map((i) => ({ rule: i.ruleKey ?? i.rule ?? "unknown", message: i.message, severity: i.severity }));
 }
 
+const MCP_ERROR_MAX_CHARS = 300;
+
+/** File extension -> the `language` analyze_code_snippet takes (sonarqube-mcp 2026-12 schema); undefined = not analysed. */
+const SONAR_LANGUAGES: Readonly<Record<string, string>> = {
+  java: "java", kt: "kotlin", kts: "kts", ts: "ts", tsx: "tsx", js: "js", jsx: "jsx", py: "python", go: "go",
+  rb: "ruby", php: "php", xml: "xml", html: "html", css: "css", scss: "scss", tf: "terraform", vue: "vue",
+};
+
+export function sonarLanguageOf(file: string): string | undefined {
+  const ext = file.slice(file.lastIndexOf(".") + 1).toLowerCase();
+  return file.includes(".") ? SONAR_LANGUAGES[ext] : undefined;
+}
+
+/** The server answers "initialization is taking longer" while it loads its analyzers: wait and ask again. */
+const WARMUP_RETRIES = 6;
+const WARMUP_WAIT_MS = 10_000;
+
+async function callAnalyzer(client: Client, args: Record<string, string>): Promise<{ isError: boolean; text: string }> {
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await client.callTool({ name: "analyze_code_snippet", arguments: args }, undefined, { timeout: SONAR_MCP_TIMEOUT_MS });
+    const parts = z.array(z.object({ type: z.string(), text: z.string().optional() })).parse(result.content);
+    const text = parts.find((p) => p.type === "text")?.text ?? "{}";
+    const warming = result.isError === true && text.includes("initialization is taking longer");
+    if (!warming || attempt >= WARMUP_RETRIES) {
+      return { isError: result.isError === true, text };
+    }
+    await new Promise((resolve) => setTimeout(resolve, WARMUP_WAIT_MS));
+  }
+}
+
 export interface McpServerConfig {
   readonly command: string;
   readonly args: readonly string[];
@@ -86,11 +116,17 @@ export async function withSonarMcp<T>(server: McpServerConfig, use: (analyze: An
   await client.connect(transport, { timeout: SONAR_MCP_TIMEOUT_MS });
   try {
     return await use(async (file, content) => {
-      const result = await client.callTool({ name: "analyze_code_snippet", arguments: { codeSnippet: content, fileName: file } }, undefined, {
-        timeout: SONAR_MCP_TIMEOUT_MS,
-      });
-      const parts = z.array(z.object({ type: z.string(), text: z.string().optional() })).parse(result.content);
-      return parseAnalysis(parts.find((p) => p.type === "text")?.text ?? "{}");
+      const language = sonarLanguageOf(file);
+      if (language === undefined) {
+        return [];
+      }
+      const scope = /(^|\/)(src\/)?test(s)?\//.test(file) ? "TEST" : "MAIN";
+      const { isError, text } = await callAnalyzer(client, { fileContent: content, language, scope });
+      const result = { isError };
+      if (result.isError === true) {
+        throw new Error(`analyze_code_snippet refused ${file}: ${text.slice(0, MCP_ERROR_MAX_CHARS)}`);
+      }
+      return parseAnalysis(text);
     });
   } finally {
     await client.close();

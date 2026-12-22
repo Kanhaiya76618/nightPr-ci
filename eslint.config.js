@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "ui/dist/", "coverage/", "node_modules/", "state/", "runs/", ".spike/", ".nightcrawler/", ".github/modernize/"] },
+  { ignores: ["dist/", "ui/dist/", "coverage/", "node_modules/", "state/", "runs/", "work/", "cache/", ".spike/", ".nightcrawler/", ".github/modernize/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
