@@ -5,7 +5,7 @@ import { EmptyState, Skeleton } from "../ui/EmptyState.js";
 import { errorText, useLoad } from "../ui/useLoad.js";
 
 /** `[text](https://...)` links, http(s) only; everything else stays text. */
-const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
+const LINK = /\[([^[\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
 
 export function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];

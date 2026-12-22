@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { SqliteOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { say, sleep } from "../cli/output.js";
 import { PLUG_TEST_GITHUB_LATENCY_MS, PLUG_TEST_PHASE_TIMEOUT_MS } from "../constants.js";
@@ -72,7 +73,8 @@ export async function runPlugTest(options: PlugTestOptions): Promise<PlugTestRep
     const resumed = await waitForLine(paths, options.workspaceId, (l) => l.event === "case.resumed" && l.caseId === caseId);
     await waitForLine(paths, options.workspaceId, (l) => l.event === "case.completed" && l.caseId === caseId);
     writeFileSync(paths.stopFile, "plug-test\n");
-    await Promise.race([exited(second), sleep(PLUG_TEST_PHASE_TIMEOUT_MS)]);
+    // ref: false, or the unused timer keeps the finished test open for the whole timeout.
+    await Promise.race([exited(second), delay(PLUG_TEST_PHASE_TIMEOUT_MS, undefined, { ref: false })]);
 
     say("4/4 counting side effects and journal entries");
     const report = await count(paths, options, caseId, resumed.detail);
