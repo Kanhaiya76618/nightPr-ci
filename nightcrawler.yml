@@ -36,13 +36,15 @@ workspaces:
         tests: { paths: ["src/test/**"], retries: 3, modifyExisting: false, addNew: true }
         upgrades: { order: [patch, minor], major: report-only }
         bisect: { maxProbes: 12, maxMinutes: 60 }
+        sonar: { organization: kanhaiya76618, projectKey: Kanhaiya76618_spring-petclinic-night, gate: required }
         guard:
           maxDiffLines: 200
           forbiddenPaths: [".env", "**/*.pem", "**/*.key", "**/secrets/**"]
         learn: { mergedPrs: 50, lessonTtlDays: 90 }
         hunt: { repo: { maxCandidates: 5 } }   # nightly repo bug hunt (a repo_hunt case per night)
         witness:                    # Chromium journeys in witness/journeys/petclinic-night/
-          build: mvn -B -o -q -DskipTests package
+          # jansi.tmpdir: /tmp in the sandbox is noexec, so Maven's jansi native lib loads from the workspace instead.
+          build: mvn -B -o -q -Dmaven.gitcommitid.skip=true -Djansi.tmpdir=. -DskipTests package
           appImage: eclipse-temurin:17-jre
           appCommand: [sh, -c, "java -jar /app/spring-petclinic-*.jar"]
           appDir: target
