@@ -25,6 +25,7 @@ import { dockerRunner } from "./witness/witness.js";
 import { hasFixture } from "./replay/fixture.js";
 import { runScheduler } from "./schedule/scheduler.js";
 import type { Config } from "./schemas/config.js";
+import { exitWithSupervisor } from "./supervisor/lifeline.js";
 import { runSupervisor } from "./supervisor/supervisor.js";
 import { runWorker } from "./worker/worker.js";
 
@@ -112,6 +113,7 @@ async function doctor(flags: Flags): Promise<number> {
 
 async function child(role: string | undefined, flags: Flags): Promise<void> {
   const { paths, config } = context(flags);
+  exitWithSupervisor(paths, flags["worker-id"] ?? role ?? "child");
   const live = flags.live === true;
   if (live) {
     prepareLiveSecrets(paths.root, config);

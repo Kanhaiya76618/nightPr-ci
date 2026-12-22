@@ -15,6 +15,7 @@ import type { Paths } from "../paths.js";
 import { CaseQueue } from "../queue/case-queue.js";
 import type { Config } from "../schemas/config.js";
 import { acquireHostLock, releaseHostLock } from "./host-lock.js";
+import { supervisedEnv } from "./lifeline.js";
 
 export interface SupervisorOptions {
   readonly paths: Paths;
@@ -113,7 +114,11 @@ function launchChild(spec: ChildSpec, children: Map<string, ChildState>, log: Ni
   if (state === undefined || isStopping()) {
     return;
   }
-  const proc = spawn(process.execPath, [...process.execArgv, ...spec.args], { stdio: "inherit" });
+  const proc = spawn(process.execPath, [...process.execArgv, ...spec.args], {
+    // The IPC channel carries no messages: it closes when this process dies, and the child exits (lifeline.ts).
+    stdio: ["inherit", "inherit", "inherit", "ipc"],
+    env: supervisedEnv(),
+  });
   state.proc = proc;
   state.startedAt = Date.now();
   log.write({ agent: "supervisor", event: "child.started", detail: `${spec.name} pid ${proc.pid ?? "?"}` });

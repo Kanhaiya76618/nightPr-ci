@@ -7,6 +7,7 @@ import type { NightLog } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import type { WitnessConfig as ConfigWitness } from "../schemas/config.js";
 import type { StageStep } from "../stages/stage-epoch.js";
+import { ownerLabelArgs } from "../supervisor/programs.js";
 import { witnessPlan } from "./docker.js";
 import type { BrowserSlots } from "./slots.js";
 
@@ -158,7 +159,8 @@ export function witnessStep(run: () => Promise<JourneyResult>, label: "before" |
  * result channel, so a non-zero exit is data.
  */
 export const dockerRunner = (binary: string): DockerRun => (args) => new Promise((resolve) => {
-  execFile(binary, args, { timeout: WITNESS_APP_READY_MS + WITNESS_JOURNEY_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+  const labelled = args[0] === "run" ? ["run", ...ownerLabelArgs(), ...args.slice(1)] : args;
+  execFile(binary, labelled, { timeout: WITNESS_APP_READY_MS + WITNESS_JOURNEY_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     resolve({ code: exitCodeOf(error), stdout: String(stdout), stderr: String(stderr) });
   });
 });

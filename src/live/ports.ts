@@ -5,6 +5,7 @@ import type { Lesson } from "../memory/lessons.js";
 import { fetchMissingArtifacts } from "../reproduce/maven-deps.js";
 import { mavenCacheDir, prefetchDependencies, runTestsWithOutput, type SandboxSpec } from "../reproduce/reproducer.js";
 import { recordSandboxOwner, recoverStaleSandbox } from "../reproduce/sandbox-recovery.js";
+import { ownerLabelArgs } from "../supervisor/programs.js";
 import type { DockerRun } from "../witness/witness.js";
 import type { ChangeSet, TestRun, TirionResult } from "../schemas/case.js";
 import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/types.js";
@@ -150,7 +151,7 @@ async function sonarCheck(input: LivePortsInput, changeSet: ChangeSet, issue?: S
   })));
   const server: McpServerConfig = {
     command: sonar.docker,
-    args: ["run", "--init", "-i", "--rm", "-e", "SONARQUBE_TOKEN", "-e", "SONARQUBE_ORG", sonar.mcpImage],
+    args: ["run", ...ownerLabelArgs(), "--init", "-i", "--rm", "-e", "SONARQUBE_TOKEN", "-e", "SONARQUBE_ORG", sonar.mcpImage],
     env: { SONARQUBE_TOKEN: sonar.token, SONARQUBE_ORG: sonar.organization, PATH: process.env["PATH"] ?? "" },
   };
   try {

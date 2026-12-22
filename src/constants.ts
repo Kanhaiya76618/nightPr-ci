@@ -26,6 +26,11 @@ export const CONTROL_POLL_MS = 1_000;
 /** Time children get to exit after SIGTERM before the supervisor kills them. */
 export const CHILD_STOP_GRACE_MS = 10_000;
 
+/** A child whose supervisor is gone: the longest one look at the process list may take. */
+export const PROCESS_LIST_TIMEOUT_MS = 500;
+/** How often the API tries again to listen on a port another program holds. */
+export const API_PORT_RETRY_MS = 2_000;
+
 /** Default per-workspace concurrency cap (SPEC §4.2). */
 export const DEFAULT_MAX_CONCURRENT_CASES = 2;
 /** Default API port. */

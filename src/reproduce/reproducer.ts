@@ -7,6 +7,7 @@ import { DockerSandbox, type DockerSandboxPolicy, type Sandbox } from "@future-a
 import { PREFETCH_TIMEOUT_MS, REPRODUCE_REASON_LINES, TEST_RUN_TIMEOUT_MS } from "../constants.js";
 import { dockerBinary, requireDocker } from "../config/docker.js";
 import type { TestRun } from "../schemas/case.js";
+import { ownerLabelArgs } from "../supervisor/programs.js";
 import { parseMissingArtifacts } from "./coordinates.js";
 import { trimFailingOutput } from "./failing-output.js";
 
@@ -122,11 +123,12 @@ export function prefetchSetup(spec: SandboxSpec, scratch: string, cacheDir: stri
 
 /**
  * Omega 1.5.0's DockerSandbox mounts only its root; its execution option `verifierPolicyMountArgs` adds `docker
- * create` mount arguments (marked internal in Omega, pinned version). Used for the shared Maven cache only.
+ * create` arguments (marked internal in Omega, pinned version). Used for the shared Maven cache and for the label that
+ * lets this process remove its own containers.
  */
 function dockerSandbox(policy: DockerSandboxPolicy, mounts: readonly string[]): Sandbox {
-  const execution: ConstructorParameters<typeof DockerSandbox>[1] = { verifierPolicyMountArgs: mounts };
-  return mounts.length === 0 ? new DockerSandbox(policy) : new DockerSandbox(policy, execution);
+  const execution: ConstructorParameters<typeof DockerSandbox>[1] = { verifierPolicyMountArgs: [...mounts, ...ownerLabelArgs()] };
+  return new DockerSandbox(policy, execution);
 }
 
 export function createPrefetchSandbox(spec: SandboxSpec, scratch: string, cacheDir: string, dockerExecutable: string = requireDocker(dockerBinary())): Sandbox {

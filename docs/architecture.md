@@ -119,7 +119,9 @@ plus a Chromium container on an internal network (§19). A host-wide `browserSlo
 2) caps Chromium runs, because browsers are the heaviest thing we start.
 
 Stopping: `nightcrawler stop` writes `state/STOP` and a control request. Workers finish the current
-sub-step, save, and exit. `kill -9` is also safe (§6).
+sub-step, save, and exit. `kill -9` is also safe (§6). A `kill -9` of the supervisor alone takes its children with it:
+each holds an IPC channel to the supervisor, and when that closes it kills the programs it started, removes its own
+containers (found by a label) and exits as in a crash.
 
 ```mermaid
 flowchart TB

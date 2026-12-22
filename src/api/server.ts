@@ -4,6 +4,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { DatabaseSync } from "node:sqlite";
 import { hostLog, type LogLine } from "../log/night-log.js";
 import { z } from "zod";
+import { sleep, warn } from "../cli/output.js";
+import { API_PORT_RETRY_MS } from "../constants.js";
 import { writeRestartFrom } from "../control/requests.js";
 import { RESTART_RULE } from "../control/restart.js";
 import { CaseIdSchema, STAGES } from "../schemas/case.js";
@@ -282,15 +284,44 @@ function serveUi(app: FastifyInstance): void {
 
 export async function startApi(paths: Paths, port: number, auth?: ApiAuth): Promise<FastifyInstance> {
   const app = buildApi(paths, auth);
-  await app.listen({ port, host: "127.0.0.1" });
+  try {
+    await app.listen({ port, host: "127.0.0.1" });
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
   const address = app.server.address();
   const actual = typeof address === "object" && address !== null ? address.port : port;
   hostLog(paths).write({ agent: "api", event: "api.listening", detail: `http://127.0.0.1:${actual}` });
   return app;
 }
 
-export async function runApi(paths: Paths, port: number): Promise<void> {
-  const app = await startApi(paths, port);
+/**
+ * Start the API. While another program holds the port, say so once and keep trying quietly: exiting would only make the
+ * supervisor restart this process again and again.
+ */
+async function startWhenPortIsFree(paths: Paths, port: number, retryMs: number): Promise<FastifyInstance> {
+  for (let said = false; ; said = true) {
+    try {
+      return await startApi(paths, port);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") {
+        throw error;
+      }
+      if (!said) {
+        const message = `The API can't start: port ${port} is already in use by another program. Find it with `
+          + `"lsof -nP -iTCP:${port} -sTCP:LISTEN" and stop it, or start NightCrawler with --api-port <another port>. `
+          + "Cases keep running meanwhile, and the API starts by itself when the port is free.";
+        hostLog(paths).write({ agent: "api", event: "api.port_taken", detail: message });
+        warn(message);
+      }
+      await sleep(retryMs);
+    }
+  }
+}
+
+export async function runApi(paths: Paths, port: number, retryMs: number = API_PORT_RETRY_MS): Promise<void> {
+  const app = await startWhenPortIsFree(paths, port, retryMs);
   await new Promise<void>((resolve) => {
     const stop = (): void => {
       void app.close().then(() => resolve());
