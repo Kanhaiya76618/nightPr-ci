@@ -95,6 +95,14 @@ Running notes, added as we hit them. Facts only: what we tried, what happened, w
 - 2026-12-19: `tirion skills paths --json` and `tirion skills validate` made checking our skills folder
   quick: all 12 found and valid.
 
+- 2026-12-22: headless Tirion run by our Fixer with a clean environment (no inherited env, for safety)
+  exited 1 in under a second with no result JSON. Reproduced by hand: with no `HOME` it fails with "could
+  not resolve a durable tirion home; set TIRION_HOME"; with `HOME` but a PATH without `~/.local/bin` it
+  fails with "This Claude plan is unavailable. Check the session's provider and try again." It works with
+  `HOME`, `USER`, `TMPDIR` and a PATH that includes the directory of the `claude` CLI. What would help: say
+  in that error that the Claude-plan provider needs the `claude` CLI on PATH (and which path it looked
+  for), and list the environment a headless run needs in the docs.
+
 ## SonarQube Cloud
 
 - 2026-12-18: `sonarcloud.io/web_api` returned 403 to an automated reader, so endpoint response shapes
