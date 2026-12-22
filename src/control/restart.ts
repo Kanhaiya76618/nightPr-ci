@@ -23,7 +23,9 @@ export const RESTART_RULE = "only a case that is not queued or running can resta
  * case may have ended on a wrong diagnosis, so a person can run it again).
  */
 function refusal(caseId: string, latest: WorkQueueItem, status: string | undefined): string | undefined {
-  if (latest.state === "leased" || status === "running") {
+  // The queue is the source of truth: the read model can still say "running" when the last worker's
+  // closing event was fenced out as stale (its lease had expired), so a read-model status alone never refuses.
+  if (latest.state === "leased" || (status === "running" && latest.state !== "failed" && latest.state !== "done")) {
     return `case ${caseId} is running; ${RESTART_RULE}`;
   }
   if (latest.state === "queued") {
