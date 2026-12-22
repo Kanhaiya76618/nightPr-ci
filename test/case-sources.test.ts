@@ -25,9 +25,13 @@ function github(routes: Record<string, unknown>) {
 }
 
 const routes = {
-  "/repos/o/r/commits/night-integration/check-runs": { check_runs: [
-    { id: 901, html_url: "https://github.com/o/r/runs/901", name: "build", conclusion: "failure", head_sha: "a".repeat(40) },
-    { name: "lint", conclusion: "success", head_sha: "a".repeat(40) },
+  "/repos/o/r/git/ref/heads/night-integration": { object: { sha: "a".repeat(40) } },
+  "/repos/o/r/actions/runs?branch=night-integration&per_page=5": { workflow_runs: [
+    { id: 900, workflow_id: 1, head_sha: "a".repeat(40), status: "completed", conclusion: "failure" },
+  ] },
+  "/repos/o/r/actions/runs/900/jobs?per_page=100": { jobs: [
+    { id: 901, html_url: "https://github.com/o/r/runs/901", name: "build", conclusion: "failure" },
+    { id: 902, name: "lint", conclusion: "success" },
   ] },
   "/repos/o/r/pulls?state=open&per_page=30": [
     { number: 12, title: "Add pets page", head: { ref: "feature/pets", sha: "b".repeat(40) }, base: { ref: "main" } },

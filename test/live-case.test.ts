@@ -93,7 +93,7 @@ function rig(tripwire = false): Rig {
       return Response.json({ results: [] });
     }
     // The commit's author is a known maintainer with a verified signature, so Screen clears it.
-    if (url.pathname.startsWith("/repos/o/r/commits/") && !url.pathname.includes("check-runs")) {
+    if (url.pathname.startsWith("/repos/o/r/commits/") && !url.pathname.endsWith("/status")) {
       return Response.json({ author: { login: "alice" }, commit: { verification: { verified: true, reason: "valid" } } });
     }
     if (url.pathname === "/repos/o/r/contributors") {

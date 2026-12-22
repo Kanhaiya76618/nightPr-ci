@@ -75,6 +75,9 @@ export const GITHUB_RETRY_BASE_MS = 1_000;
 export const GITHUB_RATE_LIMIT_MAX_WAIT_MS = 60_000;
 /** Case sources: open PRs and Sonar issues read per poll, and the most new cases one workspace gets a night. */
 export const POLL_OPEN_PRS = 30;
+/** Actions runs of night-integration read per poll, and the jobs read per red run. */
+export const CI_RUNS_PAGE = 5;
+export const CI_JOBS_PAGE = 100;
 export const POLL_SONAR_ISSUES = 100;
 export const MAX_NEW_CASES_PER_NIGHT = 50;
 /** How often the scheduler reads each live case source (per workspace, repo and source). */

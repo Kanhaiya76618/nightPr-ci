@@ -165,7 +165,7 @@ describe("LiveGithub retries", () => {
     const fake = new FakeGithub();
     let now = 1_000_000;
     const gh = new LiveGithub({ repo: fake.repo, token: TOKEN, fetchImpl: fake.fetch, sleep: async () => { throw new Error("must not sleep"); }, now: () => now });
-    expect(await gh.getJson("/repos/o/r/commits/night-integration/check-runs")).toBeUndefined();
+    expect(await gh.getJson("/repos/o/r/git/ref/heads/night-integration")).toBeUndefined();
     fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/pulls", status: 403, times: 1, headers: { "retry-after": "120" }, message: "secondary rate limit" }];
     const limited = await gh.getJson("/repos/o/r/pulls").catch((e: unknown) => e);
     expect(limited).toBeInstanceOf(GithubRateLimited);

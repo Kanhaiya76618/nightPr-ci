@@ -29,6 +29,14 @@ export class GithubRateLimited extends Error {
   }
 }
 
+/** The token may not read this (HTTP 403 that is not a rate limit): usually a missing permission. */
+export class GithubForbidden extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GithubForbidden";
+  }
+}
+
 /** Answers a case-source read treats as "nothing there": no such branch (422) or resource (404). */
 const MISSING_STATUSES: readonly number[] = [404, 422];
 
@@ -105,6 +113,13 @@ export class LiveGithub implements GithubPort {
    */
   async tokenHasAdministration(): Promise<boolean> {
     return (await this.send("GET", `${this.repoPath}/actions/permissions`)).status === 200;
+  }
+
+  /** The HTTP status of the two reads the Watchman's CI source makes (`doctor`): Actions runs and commit statuses. */
+  async ciAccess(ref: string): Promise<{ actions: number; statuses: number }> {
+    const actions = await this.send("GET", `${this.repoPath}/actions/runs?branch=${INTEGRATION_BRANCH}&per_page=1`);
+    const statuses = await this.send("GET", `${this.repoPath}/commits/${refPath(ref)}/status`);
+    return { actions: actions.status, statuses: statuses.status };
   }
 
   /**
@@ -398,6 +413,9 @@ function rateLimitUntil(answer: Answer & { headers?: Headers }, now: number): nu
 
 function failure(method: string, path: string, status: number): Error {
   const where = path.split("?")[0] ?? path;
+  if (status === 403) {
+    return new GithubForbidden(`GitHub ${method} ${where} answered HTTP 403`);
+  }
   return new Error(status === 0 ? `GitHub ${method} ${where} could not be reached` : `GitHub ${method} ${where} answered HTTP ${status}`);
 }
 

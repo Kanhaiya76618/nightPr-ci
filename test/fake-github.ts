@@ -30,6 +30,19 @@ export interface FakeFailure {
   readonly afterApply?: boolean;
 }
 
+/** A GitHub Actions run with its jobs (newest first in `workflowRuns`, as GitHub lists them). */
+export interface FakeRun {
+  readonly id: number;
+  readonly workflow_id: number;
+  readonly head_branch: string;
+  readonly head_sha: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly jobs: readonly { readonly id: number; readonly name: string; readonly conclusion: string | null; readonly html_url?: string }[];
+}
+
+const refusedToken = (): Response => Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
+
 export class FakeGithub {
   readonly requests: RecordedRequest[] = [];
   readonly refs = new Map<string, string>();
@@ -39,8 +52,11 @@ export class FakeGithub {
   readonly issues: { number: number; title: string; body: string }[] = [];
   readonly reviews = new Map<number, { commit_id: string; body: string; event: string; comments: { path: string; line: number; body: string }[] }[]>();
   readonly ancestors = new Set<string>();
-  /** Check runs per branch; a branch not in `refs` answers 422 like GitHub does. */
-  readonly checkRuns = new Map<string, { name: string; conclusion: string | null; head_sha: string }[]>();
+  readonly workflowRuns: FakeRun[] = [];
+  /** Commit statuses per SHA. */
+  readonly statuses = new Map<string, { context: string; state: string }[]>();
+  /** Read permissions the token lacks: those reads answer 403. */
+  readonly denied = new Set<"actions" | "statuses">();
   failures: FakeFailure[] = [];
   defaultBranch = "main";
   admin = false;
@@ -98,16 +114,14 @@ export class FakeGithub {
       const h: Record<string, string> = this.scopes === undefined ? {} : { "x-oauth-scopes": this.scopes };
       return Response.json({ full_name: this.repo, default_branch: this.defaultBranch, permissions: { admin: this.admin, push: true, pull: true } }, { headers: h });
     }
-    if (rest.startsWith("/commits/") && rest.endsWith("/check-runs") && method === "GET") {
-      const ref = rest.slice("/commits/".length, -"/check-runs".length);
-      return this.refs.has(ref)
-        ? Response.json({ total_count: this.checkRuns.get(ref)?.length ?? 0, check_runs: this.checkRuns.get(ref) ?? [] })
-        : Response.json({ message: `No commit found for SHA: ${ref}` }, { status: 422 });
-    }
     if (rest === "/actions/permissions" && method === "GET") {
       return this.tokenAdministration
         ? Response.json({ enabled: true })
-        : Response.json({ message: "Resource not accessible by personal access token" }, { status: 403 });
+        : refusedToken();
+    }
+    const ci = method === "GET" ? this.ciRoute(rest, q) : undefined;
+    if (ci !== undefined) {
+      return ci;
     }
     if (rest.startsWith("/git/ref/heads/") && method === "GET") {
       const sha = this.refs.get(rest.slice("/git/ref/heads/".length));
@@ -125,6 +139,25 @@ export class FakeGithub {
       return Response.json({ ok: true });
     }
     return this.pullRoute(method, rest, q, b) ?? this.issueRoute(method, rest, b) ?? this.compareRoute(method, rest);
+  }
+
+  private ciRoute(rest: string, q: URLSearchParams): Response | undefined {
+    if (rest.startsWith("/actions/runs")) {
+      if (this.denied.has("actions")) {
+        return refusedToken();
+      }
+      if (rest === "/actions/runs") {
+        const runs = this.workflowRuns.filter((r) => r.head_branch === q.get("branch")).slice(0, Number(q.get("per_page") ?? 30));
+        return Response.json({ total_count: runs.length, workflow_runs: runs.map(({ jobs: _jobs, ...r }) => r) });
+      }
+      const run = this.workflowRuns.find((r) => rest === `/actions/runs/${r.id}/jobs`);
+      return run === undefined ? undefined : Response.json({ total_count: run.jobs.length, jobs: run.jobs });
+    }
+    if (rest.startsWith("/commits/") && rest.endsWith("/status")) {
+      const ref = rest.slice("/commits/".length, -"/status".length);
+      return this.denied.has("statuses") ? refusedToken() : Response.json({ state: "pending", statuses: this.statuses.get(this.refs.get(ref) ?? ref) ?? [] });
+    }
+    return undefined;
   }
 
   private pullRoute(method: string, rest: string, q: URLSearchParams, b: Record<string, unknown>): Response | undefined {

@@ -39,7 +39,9 @@ async function loop(input: { paths: Paths; queue: CaseQueue; workspaces: readonl
   return state;
 }
 
-const checkRunCalls = (fake: FakeGithub) => fake.requests.filter((r) => r.path.includes("/check-runs"));
+/** Every poll of the checks source starts by reading the branch head. */
+const BRANCH_HEAD = "/repos/o/r/git/ref/heads/night-integration";
+const checksPolls = (fake: FakeGithub) => fake.requests.filter((r) => r.path === BRANCH_HEAD);
 
 describe("live polling: a target with no night-integration branch", () => {
   it("polls each source once per interval, and logs the missing branch once, not on every tick", async () => {
@@ -49,8 +51,8 @@ describe("live polling: a target with no night-integration branch", () => {
     const gh = new LiveGithub({ repo: "o/r", token: TOKEN, fetchImpl: fake.fetch, sleep: async () => undefined, now: () => clock.now });
     await loop({ paths, queue, workspaces: solo.workspaces, readers: () => ({ github: gh }), clock, from: T0, to: T0 + 10 * MIN });
 
-    // 401 ticks in 10 minutes; the check-runs source is read at 0, 5 and 10 minutes only.
-    expect(checkRunCalls(fake)).toHaveLength(3);
+    // 401 ticks in 10 minutes; the checks source is read at 0, 5 and 10 minutes only.
+    expect(checksPolls(fake)).toHaveLength(3);
     const lines = readLog(paths, "crew-self");
     expect(lines.filter((l) => l.event === "source.missing")).toHaveLength(1);
     expect(lines.find((l) => l.event === "source.missing")?.detail).toContain("night-integration");
@@ -66,7 +68,8 @@ describe("live polling: a target with no night-integration branch", () => {
     const readers = () => ({ github: gh });
     const state = await loop({ paths, queue, workspaces: solo.workspaces, readers, clock, from: T0, to: T0 });
     fake.refs.set("night-integration", "a".repeat(40));
-    fake.checkRuns.set("night-integration", [{ name: "build", conclusion: "failure", head_sha: "a".repeat(40) }]);
+    fake.workflowRuns.push({ id: 5, workflow_id: 1, head_branch: "night-integration", head_sha: "a".repeat(40), status: "completed", conclusion: "failure",
+      jobs: [{ id: 6, name: "build", conclusion: "failure" }] });
     await loop({ paths, queue, workspaces: solo.workspaces, readers, clock, from: T0 + TICK_MS, to: T0 + SOURCE_POLL_MS, state });
     expect(queue.list()).toHaveLength(1);
   });
@@ -79,7 +82,7 @@ describe("live polling: failures and rate limits", () => {
     const clock = { now: T0 };
     const github: GithubReader = {
       getJson: async (p) => {
-        if (p.includes("/check-runs")) {
+        if (p === BRANCH_HEAD) {
           attempts.push(clock.now - T0);
         }
         throw new Error("GitHub GET /repos/o/r/pulls answered HTTP 502");
@@ -96,7 +99,7 @@ describe("live polling: failures and rate limits", () => {
     const { paths, queue } = setup(solo.workspaces);
     const fake = new FakeGithub();
     const reset = Math.floor((T0 + 30 * MIN) / 1000);
-    fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/commits/night-integration/check-runs", status: 403, times: 1,
+    fake.failures = [{ method: "GET", pathStartsWith: BRANCH_HEAD, status: 403, times: 1,
       headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) }, message: "API rate limit exceeded" }];
     const clock = { now: T0 };
     const gh = new LiveGithub({ repo: "o/r", token: TOKEN, fetchImpl: fake.fetch, sleep: async () => { throw new Error("must not sleep"); }, now: () => clock.now });

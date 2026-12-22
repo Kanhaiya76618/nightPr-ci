@@ -60,6 +60,20 @@ describe("nightcrawler doctor", () => {
       .toMatchObject({ status: "fail", detail: expect.stringContaining("Administration") });
   });
 
+  it("fails a token that can't read Actions or Commit statuses, naming each missing permission; never asks for Checks", async () => {
+    const fake = new FakeGithub();
+    fake.denied.add("actions");
+    const row = async () => (await runDoctor(deps({ fake }))).find((r) => r.check === "github team-a/pet");
+    expect(await row()).toMatchObject({ status: "fail", detail: "NC_A_GITHUB_TOKEN cannot read CI on o/r; give it Actions: read" });
+    fake.denied.add("statuses");
+    expect(await row()).toMatchObject({ status: "fail", detail: "NC_A_GITHUB_TOKEN cannot read CI on o/r; give it Actions: read, Commit statuses: read" });
+    fake.denied.clear();
+    expect(await row()).toMatchObject({ status: "ok", detail: expect.stringContaining("Actions and Commit statuses") });
+    fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/actions/runs", status: 503, times: 1 }];
+    expect(await row()).toMatchObject({ status: "fail", detail: "GitHub answered HTTP 503 reading CI on o/r; try again" });
+    expect(fake.requests.some((r) => r.path.includes("check-runs"))).toBe(false);
+  });
+
   it("refuses a classic token with admin rights or the workflow scope", async () => {
     const classic = { ...env, NC_A_GITHUB_TOKEN: "ghp_classicclassicclassicclassic00" };
     const admin = new FakeGithub();

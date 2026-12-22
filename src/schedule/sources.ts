@@ -7,6 +7,7 @@ import type { CaseKind, CasePayload, SignatureFields } from "../schemas/case.js"
 import type { WorkspaceConfig } from "../schemas/config.js";
 import { caseId, signatureFor } from "../store/fingerprint.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
+import { readCi } from "./ci-checks.js";
 
 /**
  * Case sources (SPEC §4): GitHub polling of the target repo (red checks on night-integration, open PRs to
@@ -43,12 +44,6 @@ export interface PollInput {
 }
 
 const ShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
-const CheckRunsSchema = z.object({
-  check_runs: z.array(z.object({
-    id: z.number().int().positive().optional(), html_url: z.string().url().optional(),
-    name: z.string(), conclusion: z.string().nullable(), head_sha: ShaSchema,
-  })),
-});
 const PullsSchema = z.array(z.object({
   number: z.number().int().positive(),
   title: z.string(),
@@ -59,7 +54,6 @@ const SonarIssuesSchema = z.object({
   issues: z.array(z.object({ key: z.string().min(1), rule: z.string(), component: z.string(), message: z.string() })),
 });
 
-const RED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure"]);
 const OWN_BRANCH_PREFIX = "nightcrawler/";
 
 /** The case sources of one repo, each polled on its own interval. */
@@ -93,28 +87,22 @@ export async function pollRepo(input: PollInput): Promise<CaseCandidate[]> {
 }
 
 async function redChecks(input: PollInput): Promise<SourceResult> {
-  const raw = await input.github.getJson(`/repos/${input.repo.github}/commits/${INTEGRATION_BRANCH}/check-runs`);
-  if (raw === undefined) {
+  const ci = await readCi(input.github, input.repo.github);
+  if (ci.status === "no_branch") {
     return { candidates: [], missing: `no ${INTEGRATION_BRANCH} branch on ${input.repo.github}` };
   }
-  const parsed = CheckRunsSchema.safeParse(raw);
-  if (!parsed.success) {
+  if (ci.status === "not_red") {
     return { candidates: [] };
   }
-  const red = parsed.data.check_runs.filter((run) => RED.has(run.conclusion ?? ""));
-  const sha = red[0]?.head_sha;
-  if (sha === undefined) {
-    return { candidates: [] };
-  }
-  const names = [...new Set(red.map((run) => run.name))].sort((a, b) => a.localeCompare(b));
+  const { sha, names, jobId, jobUrl } = ci.red;
   return { candidates: [{
     ...base(input), kind: "unknown", priority: "high",
     title: `CI red on ${INTEGRATION_BRANCH}: ${names.join(", ")}`,
     signature: { summary: `ci:${INTEGRATION_BRANCH}:${sha}:${names.join(",")}` },
     target: {
       ref: INTEGRATION_BRANCH, sha,
-      ...(red[0]?.id === undefined ? {} : { ciRunId: red[0].id }),
-      ...(red[0]?.html_url?.startsWith("https://github.com/") === true ? { ciRunUrl: red[0].html_url } : {}),
+      ...(jobId === undefined ? {} : { ciRunId: jobId }),
+      ...(jobUrl === undefined ? {} : { ciRunUrl: jobUrl }),
     },
   }] };
 }

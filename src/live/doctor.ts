@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { DOCTOR_COMMAND_TIMEOUT_MS } from "../constants.js";
 import type { DockerBinary } from "../config/docker.js";
 import { checkSecrets } from "../config/secrets.js";
+import { ACTIONS_READ, STATUSES_READ } from "../schedule/ci-checks.js";
 import type { Config, WorkspaceConfig } from "../schemas/config.js";
 import { OSV_QUERYBATCH_URL } from "../sentinel/adapters.js";
 import { LiveGithub } from "../tools/github-live.js";
@@ -9,8 +10,8 @@ import { sonarCloudClient } from "../verify/sonar-cloud.js";
 
 /**
  * `nightcrawler doctor`: can each live adapter be reached? Docker running, tirion, git and gitleaks on PATH,
- * every secret set, OSV up, and per repo: the GitHub token reads the target with no admin right and no
- * workflow scope, and the SonarQube token is valid. Details name variables, never values.
+ * every secret set, OSV up, and per repo: the GitHub token reads the target, its Actions runs and commit
+ * statuses, with no admin right and no workflow scope, and the SonarQube token is valid. Details name variables, never values.
  */
 export type DoctorStatus = "ok" | "fail";
 
@@ -116,10 +117,27 @@ async function githubRow(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Pro
     if (bad.length > 0) {
       return fail(check, `${token.name} carries the ${bad.join(", ")} scope; use a fine-grained token without it`);
     }
-    return ok(check, `reads ${repo.github} (default branch ${access.defaultBranch}), no admin`);
+    const ciProblem = ciRefusal(token.name, repo.github, await gh.ciAccess(access.defaultBranch));
+    return ciProblem === undefined
+      ? ok(check, `reads ${repo.github} (default branch ${access.defaultBranch}), its Actions and Commit statuses, no admin`)
+      : fail(check, ciProblem);
   } catch {
     return fail(check, `GitHub could not be reached for ${repo.github}`);
   }
+}
+
+/** Why the token can't read CI (Actions runs, commit statuses), naming each missing permission; undefined when it can. */
+function ciRefusal(tokenName: string, repo: string, access: { readonly actions: number; readonly statuses: number }): string | undefined {
+  const reads = [{ permission: ACTIONS_READ, status: access.actions }, { permission: STATUSES_READ, status: access.statuses }];
+  const lacking = reads.filter((r) => r.status === 403 || r.status === 404).map((r) => r.permission);
+  if (lacking.length > 0) {
+    return `${tokenName} cannot read CI on ${repo}; give it ${lacking.join(", ")}`;
+  }
+  const broken = reads.find((r) => r.status !== 200);
+  if (broken === undefined) {
+    return undefined;
+  }
+  return broken.status === 0 ? `GitHub could not be reached for ${repo}` : `GitHub answered HTTP ${broken.status} reading CI on ${repo}; try again`;
 }
 
 async function sonarRow(deps: DoctorDeps, ws: WorkspaceConfig, repo: Repo): Promise<DoctorRow> {
