@@ -321,7 +321,7 @@ Rules (each has a unit test):
 - Forbidden paths are never read or sent to a model: `.env`, `*.pem`, `*.key`, `**/secrets/**`. Tokens are scrubbed from logs.
 - Diffs over 200 changed lines are refused and parked with a plan.
 - Commits only on `nightcrawler/*` and `night-integration`. Never the default branch.
-- GitHub write actions that exist: `openDraftPR`, `openIssue`, `comment`, `addLabel`, `postReview`
+- GitHub write actions that exist: `openDraftPR`, `updatePrBody` (our own case PR's body, never one a person edited), `openIssue`, `comment`, `addLabel`, `postReview`
   (its `event` field is the literal type `"COMMENT"`, so approve and request-changes can't be written),
   pushes to `nightcrawler/*` (including the evidence branch `nightcrawler/evidence`), plus one guarded
   `mergeIntoNightIntegration`. Merge to main, approve, force-push and branch deletion have **no code path**.

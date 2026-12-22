@@ -46,7 +46,7 @@ describe("Verify stage", () => {
     }));
     expect(outcome.status).toBe("succeeded");
     expect(tasks[0]).toContain("(hint, convention) Owner fields are validated with annotations [from PR #41]");
-    expect(effects.map((e) => e.kind)).toEqual(["push", "pr", "comment", "label", "merge"]);
+    expect(effects.map((e) => e.kind)).toEqual(["push", "pr", "pr-body", "comment", "label", "merge"]);
     expect(lines.find((l) => l.event === "narrate" && l.stage === "change")?.source).toMatchObject({ type: "lesson", ref: "PR #41" });
     expect(lines.find((l) => l.stage === "verify" && l.event === "stage.finished")?.detail).toBe("done");
   });

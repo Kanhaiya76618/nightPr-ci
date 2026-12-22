@@ -37,7 +37,7 @@ Check recipe 14 (`createDefaultDenyPreActionAuthorizer`) and recipe 19 (`createS
 | Diff cap | More than `guard.maxDiffLines` (200) changed lines | Park with a plan |
 | Branch scope | Commit/push to anything but `nightcrawler/*` or `night-integration` | Refuse, audit |
 | No force-push | Any non-fast-forward push | No code path exists |
-| GitHub actions | Anything except `openDraftPR`, `openIssue`, `comment`, `addLabel`, `postReview`, `mergeIntoNightIntegration` and pushes to `nightcrawler/*` | No code path exists |
+| GitHub actions | Anything except `openDraftPR`, `updatePrBody` (our own case PR only), `openIssue`, `comment`, `addLabel`, `postReview`, `mergeIntoNightIntegration` and pushes to `nightcrawler/*` | No code path exists |
 | Reviews are comments | `postReview` with any `event` but `"COMMENT"`; the parameter's type is the literal `"COMMENT"`, so this can't compile | No code path exists |
 | Screen first | Any Docker, Tirion or Chromium call for a case whose Screen verdict is missing or `quarantine` | Refuse, audit |
 | Tripwire paths | Tirion's diff touches `.github/workflows/**`, `mvnw`, `.mvn/wrapper/**`, `gradlew`, `gradle/wrapper/**`, git hooks, `.vscode/tasks.json`, Dockerfiles, adds a build plugin or repository, or adds lifecycle scripts; upgrade cases may change version numbers only | Park, audit |

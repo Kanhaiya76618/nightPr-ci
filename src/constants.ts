@@ -104,6 +104,8 @@ export const FAILING_OUTPUT_FILE = "failing-output.txt";
 export const HUNT_REPO_MAX_LEADS = 5;
 export const HUNT_PR_MAX_LEADS = 3;
 export const REVIEW_OUTPUT_MAX_CHARS = 1_500;
+/** Courier: the longest one-line quote in a PR body. */
+export const PR_BODY_INLINE_MAX_CHARS = 300;
 
 /** Witness: host-wide Chromium runs, a slot's lease (renewed while a journey runs), and how often a waiter looks again. */
 export const BROWSER_SLOTS = 2;

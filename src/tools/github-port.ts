@@ -8,6 +8,10 @@ export interface GithubPort {
   /** Check-before-act for `openDraftPR`: an open PR whose head is this branch. */
   findOpenPrByHead(head: string): Promise<number | undefined>;
   openDraftPR(input: { head: string; base: string; title: string; body: string }): Promise<number>;
+  /** Check-before-act for `updatePrBody`: the PR's body as it is now. */
+  prBody(prNumber: number): Promise<string | undefined>;
+  /** Replace the body of our own case PR (`nightcrawler/*` into night-integration). Changes nothing else on it. */
+  updatePrBody(prNumber: number, body: string): Promise<void>;
   /** Check-before-act for a push: the remote branch's head SHA. */
   remoteBranchSha(branch: string): Promise<string | undefined>;
   /** A fast-forward push of a new commit. There is no force flag. */

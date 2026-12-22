@@ -179,7 +179,7 @@ describe("kill a worker mid-Reproduce, then restart", () => {
     expect(existsSync(sourceRootLeasePath(worktree))).toBe(false);
     const effects = readEffects(paths.replayGithub(WS));
     expect(duplicateEffects(effects)).toEqual([]);
-    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "merge", "pr", "push"]);
+    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "merge", "pr", "pr-body", "push"]);
     const lines = logLines();
     expect(lines.some((l) => l.event === "step.takeover" && l.stage === "reproduce" && l.step === "test-run-1")).toBe(true);
     const recovered = lines.find((l) => l.event === "sandbox.recovered");

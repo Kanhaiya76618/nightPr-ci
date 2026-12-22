@@ -3,7 +3,7 @@ import { guardCheck } from "../guard/audit.js";
 import { checkScreenedFirst, type Violation } from "../guard/rules.js";
 import type { NarrationSource } from "../log/night-log.js";
 import { effectiveKind } from "../investigate/effective-kind.js";
-import { DiagnosisSchema, type CaseKind, type StageName, type StageStatus } from "../schemas/case.js";
+import { DiagnosisSchema, type CaseKind, type Diagnosis, type StageName, type StageStatus } from "../schemas/case.js";
 import type { Verdict } from "../sentinel/verdict.js";
 import { SonarIssueRefSchema, type SonarIssueRef } from "../verify/sonar-issue.js";
 import { STAGE_AGENT, type CaseContext } from "./context.js";
@@ -52,15 +52,15 @@ export function sonarIssueOf(args: StageArgs): SonarIssueRef | undefined {
   return raw === undefined ? undefined : SonarIssueRefSchema.parse(JSON.parse(raw));
 }
 
-/** The Detective's classification in a stage's `diagnosis` argument, when it is a valid Diagnosis. */
-function classificationOf(args: StageArgs): string | undefined {
+/** The Detective's answer in a stage's `diagnosis` argument, when it is a valid Diagnosis. */
+export function diagnosisOf(args: StageArgs): Diagnosis | undefined {
   const raw = optString(args["diagnosis"]);
   if (raw === undefined) {
     return undefined;
   }
   try {
     const parsed = DiagnosisSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data.classification : undefined;
+    return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }
@@ -71,7 +71,7 @@ function classificationOf(args: StageArgs): string | undefined {
  * for a case opened as `unknown`; the opening kind otherwise, and always for a quarantined case.
  */
 export function kindOf(ctx: CaseContext, args: StageArgs): CaseKind {
-  return effectiveKind(ctx.payload.kind, optString(args["kind"]) ?? classificationOf(args), quarantined(args));
+  return effectiveKind(ctx.payload.kind, optString(args["kind"]) ?? diagnosisOf(args)?.classification, quarantined(args));
 }
 
 /**

@@ -80,7 +80,7 @@ describe("a retry that fails before its push", () => {
         : { exitCode: 1, failingTests: ["OwnerTests.a"], durationMs: 1, timedOut: false }),
     });
     expect(r.delivered).toMatch(/^PR #1 stays a draft .*tests_x3 failed: 0 of 3 runs passed/);
-    expect(r.effects).toEqual(["push", "pr", "comment", "label"]);
+    expect(r.effects).toEqual(["push", "pr", "pr-body", "comment", "label"]);
   });
 });
 

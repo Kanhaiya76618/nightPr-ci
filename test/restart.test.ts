@@ -195,7 +195,7 @@ describe("a restarted case does no side effect twice", () => {
     expect(outcome.status).toBe("succeeded");
     const effects = readEffects(paths.replayGithub(WS));
     expect(duplicateEffects(effects)).toEqual([]);
-    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "merge", "pr", "push"]);
+    expect(effects.map((e) => e.kind).sort((a, b) => a.localeCompare(b))).toEqual(["comment", "label", "merge", "pr", "pr-body", "push"]);
     const started = readLog(paths, WS).filter((l) => l.event === "stage.started").map((l) => l.stage);
     expect(started.filter((s) => s === "trigger")).toHaveLength(1);
     expect(started.filter((s) => s === "verify")).toHaveLength(2);

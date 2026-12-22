@@ -4,6 +4,8 @@ import type { Finding } from "../hunt/finding.js";
 import { buildReview } from "../hunt/review.js";
 import type { StageStep } from "../stages/stage-epoch.js";
 import { INTEGRATION_BRANCH, marker, type GithubPort } from "../tools/github-port.js";
+import { maskTokens } from "../tools/masked-tail.js";
+import { isUntouched, sameBody, sealBody } from "./pr-body.js";
 
 /**
  * The Courier: the only crew member with GitHub write access, and only for the actions in SPEC §8. Each action
@@ -46,8 +48,31 @@ export function openDraftPrStep(d: CourierDeps, input: { head: string; title: st
       if (existing !== undefined) {
         return skip({ prNumber: existing });
       }
-      const body = `${input.body}\n\n${marker(d.caseId, "pr")}`;
-      return { prNumber: await d.github.openDraftPR({ head: input.head, base: INTEGRATION_BRANCH, title: input.title, body }) };
+      const body = sealBody(d.caseId, input.body);
+      return { prNumber: await d.github.openDraftPR({ head: input.head, base: INTEGRATION_BRANCH, title: maskTokens(input.title), body }) };
+    },
+  };
+}
+
+/**
+ * Put the final gate results in the body of our own PR (some gates only run once the PR exists). A body that a person
+ * edited is left as it is.
+ */
+export function updatePrBodyStep(d: CourierDeps, prNumber: number, text: string, id = "update-pr-body"): StageStep {
+  return {
+    id,
+    kind: "activity",
+    run: async () => {
+      const body = sealBody(d.caseId, text);
+      const current = (await d.github.prBody(prNumber)) ?? "";
+      if (sameBody(current, body)) {
+        return skip({ prNumber });
+      }
+      if (!isUntouched(d.caseId, current)) {
+        return skip({ prNumber, editedByPerson: true });
+      }
+      await d.github.updatePrBody(prNumber, body);
+      return { prNumber };
     },
   };
 }

@@ -17,6 +17,7 @@ interface Pull {
   base: { ref: string };
   draft: boolean;
   merged: boolean;
+  body?: string;
 }
 
 export interface FakeFailure {
@@ -179,7 +180,7 @@ export class FakeGithub {
     if (rest === "/pulls" && method === "POST") {
       const number = this.pulls.length + 1;
       const pull: Pull = { number, node_id: `PR_${number}`, head: { ref: String(b["head"]), sha: this.refs.get(String(b["head"])) ?? "" },
-        base: { ref: String(b["base"]) }, draft: b["draft"] === true, merged: false };
+        base: { ref: String(b["base"]) }, draft: b["draft"] === true, merged: false, body: String(b["body"] ?? "") };
       this.pulls.push(pull);
       return Response.json(pull, { status: 201 });
     }
@@ -189,6 +190,10 @@ export class FakeGithub {
       return undefined;
     }
     if (m[2] === undefined && method === "GET") {
+      return Response.json(pull);
+    }
+    if (m[2] === undefined && method === "PATCH") {
+      pull.body = String(b["body"]);
       return Response.json(pull);
     }
     if (m[2] === "/merge" && method === "PUT") {

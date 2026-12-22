@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { findingMarkersIn } from "../hunt/finding.js";
 import { findMarker, ReviewInputSchema, type GithubPort, type ReviewInput } from "./github-port.js";
 
-export type ReplayEffectKind = "pr" | "push" | "comment" | "label" | "issue" | "review" | "merge";
+export type ReplayEffectKind = "pr" | "pr-body" | "push" | "comment" | "label" | "issue" | "review" | "merge";
 
 /** One side effect the replay GitHub accepted. */
 export interface ReplayEffect {
@@ -13,6 +14,8 @@ export interface ReplayEffect {
   /** What makes the effect unique: head branch, branch@sha, issue#marker, issue#label, marker, pr@sha#marker. */
   readonly key: string;
   readonly number?: number;
+  /** The PR body, when it was opened and each time it was updated. */
+  readonly body?: string;
   /** Finding markers a review carried (check-before-act for findings). */
   readonly markers?: readonly string[];
 }
@@ -44,8 +47,17 @@ export class ReplayGithub implements GithubPort {
 
   async openDraftPR(input: { head: string; base: string; title: string; body: string }): Promise<number> {
     const number = this.effects().filter((e) => e.kind === "pr").length + 1;
-    await this.record({ kind: "pr", key: input.head, number });
+    await this.record({ kind: "pr", key: input.head, number, body: input.body });
     return number;
+  }
+
+  async prBody(prNumber: number): Promise<string | undefined> {
+    return this.effects().findLast((e) => (e.kind === "pr" || e.kind === "pr-body") && e.number === prNumber)?.body;
+  }
+
+  async updatePrBody(prNumber: number, body: string): Promise<void> {
+    const digest = createHash("sha256").update(body).digest("hex").slice(0, 16);
+    await this.record({ kind: "pr-body", key: `${prNumber}#${digest}`, number: prNumber, body });
   }
 
   async remoteBranchSha(branch: string): Promise<string | undefined> {

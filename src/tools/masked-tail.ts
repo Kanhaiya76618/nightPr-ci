@@ -15,11 +15,15 @@ const MASK = "[redacted]";
 /** Longer lines are cut before any pattern runs. */
 const MAX_LINE_CHARS = 2_000;
 
+/** Known secret values and anything token-shaped or labelled as a secret, masked. */
+export function maskTokens(text: string): string {
+  const scrubbed = scrub(text.split("\n").map((l) => l.slice(0, MAX_LINE_CHARS)).join("\n"));
+  return TOKEN_SHAPES.reduce((t, shape) => t.replace(shape, MASK), scrubbed).replace(LABELLED, `$1$2${MASK}`);
+}
+
 /** The last lines of a command's stderr for an error a person reads: `secrets` and anything token-shaped masked, then capped. */
 export function maskedTail(stderr: string, secrets: readonly string[]): string {
   const known = secrets.filter((s) => s !== "").reduce((text, secret) => text.split(secret).join(MASK), stderr);
   const lines = known.split("\n").map((l) => l.trimEnd()).filter((l) => l !== "").slice(-TIRION_STDERR_LINES);
-  const scrubbed = scrub(lines.map((l) => l.slice(0, MAX_LINE_CHARS)).join("\n"));
-  const masked = TOKEN_SHAPES.reduce((text, shape) => text.replace(shape, MASK), scrubbed).replace(LABELLED, `$1$2${MASK}`);
-  return masked.slice(-TIRION_STDERR_MAX_CHARS);
+  return maskTokens(lines.join("\n")).slice(-TIRION_STDERR_MAX_CHARS);
 }

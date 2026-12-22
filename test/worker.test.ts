@@ -55,8 +55,8 @@ describe("runWorker", () => {
     expect(meta["repo"]).toEqual(expect.any(String));
     expect(readFileSync(path.join(paths.caseDir(WS, caseId), "failing-output.txt"), "utf8").length).toBeGreaterThan(0);
     const effects = lines.filter((l) => l.event === "github.effect").map((l) => `${l.stage}/${l.step}`);
-    expect(effects).toEqual(["verify/push", "verify/open-draft-pr", "deliver/comment", "deliver/add-label", "deliver/merge-night-integration"]);
-    expect(readEffects(paths.replayGithub(WS))).toHaveLength(5);
+    expect(effects).toEqual(["verify/push", "verify/open-draft-pr", "verify/update-pr-body", "deliver/comment", "deliver/add-label", "deliver/merge-night-integration"]);
+    expect(readEffects(paths.replayGithub(WS))).toHaveLength(6);
   });
 
   it("parks a live case it can't run in Needs you instead of retrying it", async () => {

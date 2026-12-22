@@ -58,7 +58,7 @@ Built for the Night Shift hackathon (WeMakeDevs; sponsors Sonar and Future AGI).
 Live settings: each workspace needs `models.detective` (an Omega `vendor:model` string; its key is
 `secrets.modelKey`) and each repo needs `sandbox` and `commands`. Optional environment variables:
 `NC_SONAR_MCP_IMAGE` (a pinned `sonarsource/sonarqube-mcp:<tag>`; without it the Sonar check is `skipped`,
-which never counts as passed), `NC_TIRION_SETTINGS_PATH` and `NC_TIRION_MCP_CONFIG` (Tirion's worker settings
+and with `sonar.gate: required` every fix then waits in Needs you), `NC_TIRION_SETTINGS_PATH` and `NC_TIRION_MCP_CONFIG` (Tirion's worker settings
 and MCP file). A red check on `night-integration` arrives as an `unknown` case, which is report-only.
 
 Recorded cases always replay, also under `--live`: replay mode answers each port from `replays/` and never

@@ -1,7 +1,7 @@
 import type { JsonObject } from "@future-agi/omega-core";
 import { z } from "zod";
 import { EVAL_MIN_SCORE, TEST_RUNS, VERIFY_ATTEMPTS } from "../constants.js";
-import { openDraftPrStep, pushStep } from "../courier/actions.js";
+import { openDraftPrStep, pushStep, updatePrBodyStep } from "../courier/actions.js";
 import { checkChangeSet } from "../guard/rules.js";
 import { LessonSchema } from "../memory/lessons.js";
 import { ChangeSetSchema, TestRunSchema, type ChangeSet } from "../schemas/case.js";
@@ -12,6 +12,7 @@ import { decide, isUnanswered, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
 import { healedRun } from "../reproduce/self-heal.js";
 import { currentFailingOutput, healRoundsOf, healSteps } from "./early-stages.js";
+import { prBodyOf } from "./pr-text.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
 import { auditDiffRecheck, kindOf, narrate, optString, output, requireScreened, sandboxTakeover, sonarIssueOf, verdictOf, type StageArgs } from "./stage-util.js";
 import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
@@ -22,6 +23,8 @@ interface Attempt {
   readonly feedback: string;
   readonly prNumber: number;
   readonly headSha: string;
+  /** The change the PR shows: the last one that was pushed. */
+  readonly pushed?: ChangeSet;
 }
 
 const AnswerSchema = z.object({ status: z.enum(["passed", "failed", "skipped"]), reason: z.string() });
@@ -47,17 +50,17 @@ export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObj
     if (n > 1 && changeSet === undefined) {
       break;
     }
-    const opened: number = attempt?.prNumber ?? 0;
+    const before: Attempt | undefined = attempt;
     const next = await runAttempt(ctx, args, n, changeSet);
     // A retry that fails before its push still belongs to the PR the first attempt opened.
-    attempt = next.prNumber === 0 ? { ...next, prNumber: opened } : next;
+    attempt = next.prNumber === 0 && before?.pushed !== undefined ? { ...next, prNumber: before.prNumber, pushed: before.pushed } : next;
     steps += attempt.gates.length;
     if (!attempt.failed) {
       break;
     }
     narrate(ctx, "verify", `Verify attempt ${n} failed`, attempt.feedback, `verify/attempt-${n}`);
   }
-  return finish(ctx, attempt, steps);
+  return finish(ctx, args, attempt, steps);
 }
 
 async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried: ChangeSet | undefined): Promise<Attempt> {
@@ -82,7 +85,8 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
     const tests = failedRuns.flatMap((r) => r.failingTests).join(", ");
     return { gates, failed: true, feedback: feedbackOf(gates, tests), prNumber: 0, headSha: changeSet.headSha };
   }
-  const remote = await runStageEpoch(ctx, "verify", remoteSteps(ctx, args, changeSet), { taskSuffix: `attempt-${n}`, epochId: "remote" });
+  const body = await prBodyOf(ctx, args, { changeSet, gates, pending: ["cloud_gate", "eval"] });
+  const remote = await runStageEpoch(ctx, "verify", remoteSteps(ctx, args, changeSet, body), { taskSuffix: `attempt-${n}`, epochId: "remote" });
   const prNumber = PrSchema.parse(remote.results["open-draft-pr"]).prNumber;
   const cloud = CloudSchema.parse(remote.results["cloud-gate"]);
   const evalResult = remote.results["eval"] as unknown as EvalResult;
@@ -92,7 +96,7 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
     { id: "eval", status: evalResult.passed ? "passed" : "failed", detail: `score ${evalResult.score.toFixed(2)}: ${evalResult.questions.filter((q) => q.score < 1).map((q) => q.reason).join("; ") || "all questions met"}` },
   );
   const failed = gates.some((g) => g.status === "failed");
-  return { gates, failed, feedback: feedbackOf(gates, ""), prNumber, headSha: changeSet.headSha };
+  return { gates, failed, feedback: feedbackOf(gates, ""), prNumber, headSha: changeSet.headSha, pushed: changeSet };
 }
 
 /** `sonar.gate` in nightcrawler.yml: a skipped Sonar gate parks the case, unless the repo says `advisory`. */
@@ -171,10 +175,9 @@ function localSteps(ctx: CaseContext, args: StageArgs, retried: ChangeSet | unde
   ];
 }
 
-function remoteSteps(ctx: CaseContext, args: StageArgs, changeSet: ChangeSet): StageStep[] {
+function remoteSteps(ctx: CaseContext, args: StageArgs, changeSet: ChangeSet, body: string): StageStep[] {
   const branch = caseBranch(ctx.payload.caseId);
   const d = { github: ctx.github, caseId: ctx.payload.caseId };
-  const body = [`NightCrawler draft fix for case ${ctx.payload.caseId}: ${ctx.payload.title}`, optString(args["learnedFrom"]) ?? ""].filter((s) => s !== "").join("\n\n");
   return [
     pushStep(d, branch, changeSet.headSha),
     openDraftPrStep(d, { head: branch, title: ctx.payload.title, body }),
@@ -227,7 +230,18 @@ async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: 
   return exit === "success" && violations.length === 0 ? changeSet : undefined;
 }
 
-async function finish(ctx: CaseContext, attempt: Attempt | undefined, steps: number): Promise<JsonObject> {
+/** The PR body once more, now that every gate has answered and the decision is made. */
+async function describeResult(ctx: CaseContext, args: StageArgs, attempt: Attempt | undefined, decision: { promotion: string; parked: string }): Promise<void> {
+  if (attempt?.pushed === undefined) {
+    return;
+  }
+  const retryNotPushed = attempt.pushed.headSha !== attempt.headSha;
+  const body = await prBodyOf(ctx, args, { changeSet: attempt.pushed, gates: attempt.gates, decision, retryNotPushed });
+  const d = { github: ctx.github, caseId: ctx.payload.caseId };
+  await runStageEpoch(ctx, "verify", [updatePrBodyStep(d, attempt.prNumber, body)], { taskSuffix: "promotion", epochId: "pr-body" });
+}
+
+async function finish(ctx: CaseContext, args: StageArgs, attempt: Attempt | undefined, steps: number): Promise<JsonObject> {
   const gates = attempt?.gates ?? [];
   const promotion = await runStageEpoch(ctx, "verify", [
     {
@@ -246,6 +260,7 @@ async function finish(ctx: CaseContext, attempt: Attempt | undefined, steps: num
   // The merge needs the Cloud gate's own pass, whatever `sonar.gate` says (Courier's merge precondition).
   const unmerged = cloudGatePassed ? "" : `not merged: cloud_gate was skipped: ${cloud?.detail ?? "it did not run"}`;
   const parked = ok ? unmerged : parkedReason(gates) || `promotion kernel said ${decision.decision}`;
+  await describeResult(ctx, args, attempt, { promotion: decision.decision, parked });
   if (!ok) {
     ctx.log.write({ caseId: ctx.payload.caseId, agent: "Verifier", stage: "verify", event: "case.needs_person", detail: parked });
   }

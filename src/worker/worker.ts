@@ -38,6 +38,7 @@ export interface WorkerOptions {
 const EFFECT_STEP: Readonly<Record<ReplayEffect["kind"], { stage: string; step: string }>> = {
   push: { stage: "verify", step: "push" },
   pr: { stage: "verify", step: "open-draft-pr" },
+  "pr-body": { stage: "verify", step: "update-pr-body" },
   comment: { stage: "deliver", step: "comment" },
   label: { stage: "deliver", step: "add-label" },
   issue: { stage: "deliver", step: "open-issue" },

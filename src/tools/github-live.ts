@@ -218,6 +218,22 @@ export class LiveGithub implements GithubPort {
     return answer === undefined ? (number ?? 0) : Number((answer as Json)["number"]);
   }
 
+  async prBody(prNumber: number): Promise<string | undefined> {
+    const pull = (await this.get(`${this.repoPath}/pulls/${issueNo(prNumber)}`)) as Json;
+    return typeof pull["body"] === "string" ? pull["body"] : undefined;
+  }
+
+  async updatePrBody(prNumber: number, body: string): Promise<void> {
+    const n = issueNo(prNumber);
+    const pull = (await this.get(`${this.repoPath}/pulls/${n}`)) as Json;
+    const head = String(((pull["head"] ?? {}) as Json)["ref"] ?? "");
+    const base = String(((pull["base"] ?? {}) as Json)["ref"] ?? "");
+    if (base !== INTEGRATION_BRANCH || checkBranch(head) !== undefined || !head.startsWith(CASE_PREFIX)) {
+      throw new GithubRefusal(`PR #${n} (${head} into ${base}) is not a case PR; its body is not ours to change`);
+    }
+    await this.write("PATCH", `${this.repoPath}/pulls/${n}`, { body }, async () => (await this.prBody(n)) === body);
+  }
+
   async comment(issueNumber: number, body: string): Promise<void> {
     const n = issueNo(issueNumber);
     await this.write("POST", `${this.repoPath}/issues/${n}/comments`, { body }, this.markerCheck(body, (m) => this.hasComment(n, m)));

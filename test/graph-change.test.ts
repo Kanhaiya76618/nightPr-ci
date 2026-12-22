@@ -92,7 +92,7 @@ describe("restart-from after the crew was updated", () => {
     expect(t.changed()).toEqual([RESUMED]);
     expect([t.starts("reproduce"), t.starts("investigate"), t.starts("deliver")]).toEqual([1, 2, 2]);
     expect(duplicateEffects(t.effects())).toEqual([]);
-    expect(t.effects()).toHaveLength(5);
+    expect(t.effects()).toHaveLength(6);
   });
 
   it("says nothing about the graph when it did not change", async () => {
