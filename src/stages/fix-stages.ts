@@ -10,7 +10,7 @@ import type { CaseContext } from "./context.js";
 import { currentFailingOutput } from "./early-stages.js";
 import { huntPr } from "./hunt-stage.js";
 import { runStageEpoch } from "./stage-epoch.js";
-import { auditDiffRecheck, kindOf, narrate, optString, output, quarantined, requireScreened, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, kindOf, narrate, optString, output, quarantined, requireScreened, sonarIssueOf, type StageArgs } from "./stage-util.js";
 import { effectiveKind, isReportOnly, KIND_CHANGED_EVENT, kindChange } from "../investigate/effective-kind.js";
 import { CASE_META_EVENT, metaDetail } from "../store/case-meta.js";
 
@@ -173,7 +173,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   const lessons = await recallFor(ctx, `${diagnosis.why} ${(culprit?.files ?? []).join(" ")}`);
   const task = buildFixTask({
     title: ctx.payload.title, kind, why: diagnosis.why, evidence: diagnosis.evidence,
-    failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons),
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", ...(culprit === undefined ? {} : { culprit }), lessons: lessonsForPrompt(lessons), sonarIssue: sonarIssueOf(args),
   });
   const epoch = await runStageEpoch(ctx, "change", [
     {
@@ -208,7 +208,7 @@ async function fix(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
     diffLines,
     learnedFrom: learnedFrom(lessons),
     lessons: JSON.stringify(lessons),
-    suspectFiles: JSON.stringify(culprit?.files ?? []),
+    suspectFiles: JSON.stringify(culprit?.files ?? [sonarIssueOf(args)?.file].filter((f) => f !== undefined)),
   });
 }
 

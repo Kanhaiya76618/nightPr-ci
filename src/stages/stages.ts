@@ -61,12 +61,23 @@ function reviewWhy(args: StageArgs, kind: string): string {
   return `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`;
 }
 
+/** Why a `sonar_issue` case ended at Reproduce. */
+const SONAR_OUTCOMES: Readonly<Record<string, string>> = {
+  sonar_closed: "the SonarQube issue is already closed: nothing to fix",
+  needs_proof: "SonarQube calls this a bug, so it needs a failing test first: left to the bug hunt, nothing changed",
+  sonar_unavailable: "the SonarQube issue could not be read (Needs you)",
+};
+
 function deliverWhy(args: StageArgs, prNumber: number, merged: boolean, kind: string): string {
   if (verdictOf(args) === "quarantine") {
     return "quarantined by Screen: nothing from it ran (Security section, Needs you)";
   }
   if (args["outcome"] === "passed") {
     return "could not reproduce: all test runs passed";
+  }
+  const sonar = SONAR_OUTCOMES[optString(args["outcome"]) ?? ""];
+  if (sonar !== undefined) {
+    return sonar;
   }
   if (args["outcome"] === "could_not_run") {
     return "infra_error: the tests could not run (Needs you)";

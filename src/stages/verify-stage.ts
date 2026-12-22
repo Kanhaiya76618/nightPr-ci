@@ -10,9 +10,10 @@ import { buildFixTask, tirionFailure } from "../tools/tirion.js";
 import { evaluateFix, type EvalResult } from "../verify/evaluate.js";
 import { decide, type GateResult } from "../verify/promotion.js";
 import type { CaseContext } from "./context.js";
-import { currentFailingOutput } from "./early-stages.js";
+import { healedRun } from "../reproduce/self-heal.js";
+import { currentFailingOutput, healRoundsOf, healSteps } from "./early-stages.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
-import { auditDiffRecheck, kindOf, narrate, optString, output, requireScreened, sandboxTakeover, verdictOf, type StageArgs } from "./stage-util.js";
+import { auditDiffRecheck, kindOf, narrate, optString, output, requireScreened, sandboxTakeover, sonarIssueOf, verdictOf, type StageArgs } from "./stage-util.js";
 import { JourneyResultSchema, witnessStep } from "../witness/witness.js";
 
 interface Attempt {
@@ -23,7 +24,8 @@ interface Attempt {
   readonly headSha: string;
 }
 
-const SonarSchema = z.object({ status: z.enum(["passed", "failed", "skipped"]), reason: z.string() });
+const AnswerSchema = z.object({ status: z.enum(["passed", "failed", "skipped"]), reason: z.string() });
+const SonarSchema = AnswerSchema.extend({ issue: AnswerSchema.optional() });
 const CloudSchema = z.object({ status: z.enum(["passed", "failed", "timed_out"]), reason: z.string() });
 const PrSchema = z.object({ prNumber: z.number() });
 
@@ -56,12 +58,13 @@ export async function verify(ctx: CaseContext, args: StageArgs): Promise<JsonObj
 }
 
 async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried: ChangeSet | undefined): Promise<Attempt> {
-  const local = await runStageEpoch(ctx, "verify", localSteps(ctx, retried), {
+  const local = await runStageEpoch(ctx, "verify", localSteps(ctx, args, retried), {
     taskSuffix: `attempt-${n}`, epochId: "local", onTakeover: sandboxTakeover(ctx, "verify"),
   });
   const changeSet = ChangeSetSchema.parse(local.results["read-changeset"]);
   const violations = checkChangeSet(changeSet, caseBranch(ctx.payload.caseId), ctx.policy);
-  const runs = Array.from({ length: TEST_RUNS }, (_, i) => TestRunSchema.parse(local.results[`test-run-${i + 1}`]));
+  const runs = Array.from({ length: TEST_RUNS }, (_, i) => (
+    i === 0 ? healedRun(local.results, healRoundsOf(ctx)) : TestRunSchema.parse(local.results[`test-run-${i + 1}`])));
   const sonar = SonarSchema.parse(local.results["sonar-check"]);
   const failedRuns = runs.filter((r) => r.exitCode !== 0);
   const gates: GateResult[] = [
@@ -69,6 +72,7 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
     { id: "tests_x3", status: failedRuns.length === 0 ? "passed" : "failed", detail: `${runs.length - failedRuns.length} of ${runs.length} runs passed` },
     ...(await witnessGate(ctx, args, n, changeSet.headSha)),
     { id: "sonar_check", status: sonar.status, detail: sonar.reason },
+    ...sonarIssueGate(ctx, sonar),
   ];
   const localFailed = gates.some((g) => g.status === "failed");
   if (localFailed) {
@@ -85,6 +89,18 @@ async function runAttempt(ctx: CaseContext, args: StageArgs, n: number, retried:
   );
   const failed = gates.some((g) => g.status === "failed");
   return { gates, failed, feedback: feedbackOf(gates, ""), prNumber, headSha: changeSet.headSha };
+}
+
+/**
+ * A case opened from a SonarQube issue is fixed only when that issue is gone from its file: the counterpart of a
+ * failing test that now passes. Without an answer (the analyzer is down or can't see the rule) a person decides.
+ */
+function sonarIssueGate(ctx: CaseContext, sonar: z.infer<typeof SonarSchema>): GateResult[] {
+  if (ctx.payload.kind !== "sonar_issue") {
+    return [];
+  }
+  const proof = sonar.issue ?? { status: "skipped" as const, reason: `nothing checked that the issue is gone: ${sonar.reason}` };
+  return [{ id: "sonar_issue", status: proof.status, detail: proof.reason, required: true }];
 }
 
 /**
@@ -112,20 +128,25 @@ async function witnessGate(ctx: CaseContext, args: StageArgs, n: number, headSha
   return [{ id: "witness", status: failed.length === 0 ? "passed" : "failed", detail }];
 }
 
-function localSteps(ctx: CaseContext, retried: ChangeSet | undefined): StageStep[] {
+function localSteps(ctx: CaseContext, args: StageArgs, retried: ChangeSet | undefined): StageStep[] {
+  const [first, ...rest] = Array.from({ length: TEST_RUNS }, (_, i): StageStep => ({
+    id: `test-run-${i + 1}`,
+    kind: "activity",
+    run: async () => ({ ...(await ctx.ports.runVerifyTests(i + 1)) }),
+  }));
+  const issue = sonarIssueOf(args);
   return [
     { id: "read-changeset", kind: "activity", run: async () => JSON.parse(JSON.stringify(retried ?? (await ctx.ports.readChangeSet()))) as JsonObject },
-    ...Array.from({ length: TEST_RUNS }, (_, i): StageStep => ({
-      id: `test-run-${i + 1}`,
-      kind: "activity",
-      run: async () => ({ ...(await ctx.ports.runVerifyTests(i + 1)) }),
-    })),
+    ...(first === undefined ? [] : [first]),
+    // A sonar_issue case ran no test before this one: a missing artifact is ours to fetch, not a fault of the fix.
+    ...(ctx.payload.kind === "sonar_issue" ? healSteps(ctx, () => ctx.ports.runVerifyTests(1)) : []),
+    ...rest,
     {
       id: "sonar-check",
       kind: "activity",
       run: async ({ prior }) => {
-        const result = await ctx.ports.sonarCheck(ChangeSetSchema.parse(prior["read-changeset"]));
-        return { status: result.status, reason: result.reason };
+        const result = await ctx.ports.sonarCheck(ChangeSetSchema.parse(prior["read-changeset"]), issue);
+        return { status: result.status, reason: result.reason, ...(result.issue === undefined ? {} : { issue: { ...result.issue } }) };
       },
     },
   ];
@@ -167,7 +188,7 @@ function feedbackOf(gates: readonly GateResult[], failingTests: string): string 
 async function retryFix(ctx: CaseContext, args: StageArgs, n: number, feedback: string): Promise<ChangeSet | undefined> {
   const task = buildFixTask({
     title: ctx.payload.title, kind: kindOf(ctx, args), why: "see the verification evidence", evidence: [],
-    failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback,
+    failingOutput: (await currentFailingOutput(ctx)) ?? "", feedback, sonarIssue: sonarIssueOf(args),
   });
   const epoch = await runStageEpoch(ctx, "verify", [
     {

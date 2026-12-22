@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { z } from "zod";
 import { SONAR_MCP_TIMEOUT_MS } from "../constants.js";
+import type { SonarIssueRef } from "./sonar-issue.js";
 
 /** One issue from the SonarQube MCP Server's local analysis. */
 export interface SonarIssue {
@@ -15,6 +16,8 @@ export interface SonarCheckResult {
   readonly status: "passed" | "failed" | "skipped";
   readonly newIssues: readonly (SonarIssue & { readonly file: string })[];
   readonly reason: string;
+  /** For a `sonar_issue` case: is the issue it was opened for gone? `skipped` means nothing could prove it. */
+  readonly issue?: { readonly status: "passed" | "failed" | "skipped"; readonly reason: string };
 }
 
 /** Severities that fail the gate: major or worse (old and new Sonar scales). */
@@ -44,23 +47,57 @@ export interface FileVersions {
 
 export type AnalyzeFn = (file: string, content: string) => Promise<readonly SonarIssue[]>;
 
-/** Run the check over every changed file; any blocking new issue fails it, an analyzer error skips it. */
-export async function runSonarCheck(files: readonly FileVersions[], analyze: AnalyzeFn): Promise<SonarCheckResult> {
+interface Analysis {
+  readonly before: readonly SonarIssue[];
+  readonly after: readonly SonarIssue[];
+}
+
+/** What silences a rule in the code instead of fixing it. */
+const SILENCERS = ["NOSONAR", "@SuppressWarnings"];
+const silencersIn = (text: string): number => SILENCERS.reduce((n, word) => n + text.split(word).length - 1, 0);
+
+/** Is the case's issue gone from its file? Compared by rule and message, before and after the fix. */
+function issueGone(issue: SonarIssueRef, files: readonly FileVersions[], analyses: ReadonlyMap<string, Analysis>): NonNullable<SonarCheckResult["issue"]> {
+  const analysis = analyses.get(issue.file);
+  if (analysis === undefined) {
+    return { status: "failed", reason: `the fix does not change ${issue.file}, where the issue is` };
+  }
+  if (files.some((f) => silencersIn(f.fix) > silencersIn(f.base ?? ""))) {
+    return { status: "failed", reason: `the fix silences ${issue.rule} (${SILENCERS.join(", ")}) instead of fixing the code` };
+  }
+  const count = (issues: readonly SonarIssue[]): number => issues.filter((i) => i.rule === issue.rule && i.message.trim() === issue.message.trim()).length;
+  const before = count(analysis.before);
+  if (before === 0) {
+    return { status: "skipped", reason: `the local analyzer does not report ${issue.rule} in ${issue.file} before the fix, so it can't prove the issue is gone` };
+  }
+  return count(analysis.after) < before
+    ? { status: "passed", reason: `${issue.rule} is gone from ${issue.file}` }
+    : { status: "failed", reason: `${issue.rule} is still in ${issue.file}: ${issue.message}` };
+}
+
+/**
+ * Run the check over every changed file; a blocking new issue fails it, an analyzer error skips it. For a case opened
+ * from a SonarQube issue, any new issue fails it, whatever its severity, and `issue` says whether that issue is gone.
+ */
+export async function runSonarCheck(files: readonly FileVersions[], analyze: AnalyzeFn, issue?: SonarIssueRef): Promise<SonarCheckResult> {
   const found: (SonarIssue & { file: string })[] = [];
+  const analyses = new Map<string, Analysis>();
   try {
     for (const f of files) {
       const before = f.base === undefined ? [] : await analyze(f.path, f.base);
       const after = await analyze(f.path, f.fix);
+      analyses.set(f.path, { before, after });
       found.push(...newIssues(before, after).map((i) => ({ ...i, file: f.path })));
     }
   } catch (error) {
     return { status: "skipped", newIssues: [], reason: `Sonar check unavailable: ${error instanceof Error ? error.message : String(error)}` };
   }
-  const blocking = found.filter((i) => BLOCKING.has(i.severity.toUpperCase()));
+  const proof = issue === undefined ? {} : { issue: issueGone(issue, files, analyses) };
+  const blocking = found.filter((i) => issue !== undefined || BLOCKING.has(i.severity.toUpperCase()));
   if (blocking.length > 0) {
-    return { status: "failed", newIssues: found, reason: blocking.map((i) => `${i.rule} in ${i.file}: ${i.message}`).join("; ") };
+    return { status: "failed", newIssues: found, reason: blocking.map((i) => `${i.rule} in ${i.file}: ${i.message}`).join("; "), ...proof };
   }
-  return { status: "passed", newIssues: found, reason: found.length === 0 ? "no new issues" : `${found.length} minor new issue(s)` };
+  return { status: "passed", newIssues: found, reason: found.length === 0 ? "no new issues" : `${found.length} minor new issue(s)`, ...proof };
 }
 
 const AnalysisSchema = z.object({

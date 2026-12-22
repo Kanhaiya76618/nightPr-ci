@@ -184,7 +184,7 @@ flowchart LR
 |---|---|---|---|---|---|---|
 | `compile_error`, `test_failure`, `dependency_break` | ✓ | ✓ | Detective (+ bisect) | Tirion | all gates | draft PR |
 | `flaky_test`, `infra_error` | ✓ | ✓ | Detective | skipped | skipped | report |
-| `sonar_issue` | ✓ | build only | Detective | Tirion | all gates | draft PR |
+| `sonar_issue` | ✓ | no tests: the issue is read again and must be open (type `BUG` stops here: it needs a failing test) | Detective | Tirion | all gates, plus the issue gone from its file and no new issue of any severity | draft PR |
 | `pr_review` (§17.1) | ✓ | ✓ on the PR's merge ref | Hunter: find + prove | skipped (or a suggestion PR) | skipped | COMMENT review |
 | `repo_bug` (§17.2) | ✓ | ✓ | Hunter: prove with a failing test | Tirion | all gates (new test must pass) | draft PR with bug report |
 | `security_alert` (§18) | quarantine | skipped | skipped | skipped | skipped | label, comment, report |

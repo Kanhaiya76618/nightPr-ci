@@ -8,6 +8,7 @@ import { TestRunSchema, type TestRun } from "../schemas/case.js";
 import { CHECK_RUNNERS, SENTINEL_CHECKS, screenResult } from "../sentinel/screen.js";
 import type { SentinelFinding } from "../sentinel/types.js";
 import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
+import { describeSonarIssue, needsFailingTest, SonarIssueLookupSchema } from "../verify/sonar-issue.js";
 import type { CaseContext } from "./context.js";
 import { latestEpochId, runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
 import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
@@ -114,14 +115,16 @@ export async function currentFailingOutput(ctx: CaseContext): Promise<string | u
  */
 export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<JsonObject> {
   await requireScreened(ctx, "reproduce", args, "run_tests");
+  if (ctx.payload.kind === "sonar_issue") {
+    return readIssue(ctx);
+  }
   const testSteps: StageStep[] = Array.from({ length: TEST_RUNS }, (_, i) => ({
     id: `test-run-${i + 1}`,
     kind: "activity",
     run: async () => ({ ...(await ctx.ports.runTests(i + 1)) }),
   }));
   const epoch = await runStageEpoch(ctx, "reproduce", reproduceSteps(ctx, testSteps), { onTakeover: sandboxTakeover(ctx, "reproduce") });
-  const healRounds = ctx.ports.fetchArtifacts === undefined ? 0 : SELF_HEAL_ROUNDS;
-  const runs = testSteps.map((s, i) => (i === 0 ? healedRun(epoch.results, healRounds) : TestRunSchema.parse(epoch.results[s.id])));
+  const runs = testSteps.map((s, i) => (i === 0 ? healedRun(epoch.results, healRoundsOf(ctx)) : TestRunSchema.parse(epoch.results[s.id])));
   const c = classifyRuns(runs);
   if (c.outcome === "could_not_run") {
     return couldNotRun(ctx, epoch, c.reason ?? "no test results", runs);
@@ -143,17 +146,69 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
   });
 }
 
-/** prefetch (when the ports have one), test-run-1, self-heal-1..N (when they can fetch artifacts), test-run-2..3. */
-function reproduceSteps(ctx: CaseContext, testSteps: readonly StageStep[]): StageStep[] {
-  const { prefetch, fetchArtifacts } = ctx.ports;
-  const prefetchStep: StageStep[] = prefetch === undefined ? [] : [{ id: "prefetch", kind: "activity", run: async () => ({ ...(await prefetch()) }) }];
-  const healSteps: StageStep[] = fetchArtifacts === undefined ? [] : Array.from({ length: SELF_HEAL_ROUNDS }, (_, i): StageStep => ({
+const NO_SONAR = "no SonarQube project and token for this repo, so its issue can't be read";
+
+/**
+ * Reproduce for a `sonar_issue` case: the open issue is the proof, so no test runs here (they pass: the issue is not a
+ * failing test). SonarQube is asked whether it is still open, and the dependencies are fetched for Verify's offline
+ * runs. What SonarQube calls a BUG is a real bug: proof-first, so it is left to the bug hunt, never fixed unproved.
+ */
+async function readIssue(ctx: CaseContext): Promise<JsonObject> {
+  const { sonarIssue, prefetch } = ctx.ports;
+  const none = { route: "deliver", failingTests: [], flakyTests: [], excerpt: "", sonarIssue: "" };
+  if (sonarIssue === undefined) {
+    narrate(ctx, "reproduce", "Reproduce: the SonarQube issue can't be read", NO_SONAR, "reproduce/sonar-issue");
+    ctx.log.write({ caseId: ctx.payload.caseId, agent: "Reproducer", stage: "reproduce", event: "case.needs_person", detail: NO_SONAR });
+    return output("reproduce", "needs_person", NO_SONAR, undefined, { ...none, outcome: "sonar_unavailable" });
+  }
+  const fixable = (value: JsonValue | undefined): boolean => {
+    const read = SonarIssueLookupSchema.parse(value);
+    return read.status === "open" && !needsFailingTest(read.issue);
+  };
+  const epoch = await runStageEpoch(ctx, "reproduce", [
+    { id: "sonar-issue", kind: "activity", run: async () => ({ ...(await sonarIssue()) }) as JsonObject },
+    ...(prefetch === undefined ? [] : [{
+      id: "prefetch", kind: "activity" as const,
+      run: async ({ prior }: { readonly prior: Readonly<Record<string, JsonValue>> }) => (fixable(prior["sonar-issue"]) ? { ...(await prefetch()) } : { status: "skipped" }),
+    }]),
+  ]);
+  const lookup = SonarIssueLookupSchema.parse(epoch.results["sonar-issue"]);
+  const file = failingOutputFile(ctx);
+  if (lookup.status === "closed" || needsFailingTest(lookup.issue)) {
+    removeFailingOutput(file);
+    const outcome = lookup.status === "closed" ? "sonar_closed" : "needs_proof";
+    const why = lookup.status === "closed" ? `nothing to fix: ${lookup.reason}` : "SonarQube calls it a bug, and a bug needs a failing test before it is fixed";
+    narrate(ctx, "reproduce", `Reproduce: ${lookup.status === "closed" ? "the SonarQube issue is closed" : "no proof yet"}`, why, "reproduce/sonar-issue");
+    return output("reproduce", "done", why, epoch, { ...none, outcome });
+  }
+  const excerpt = describeSonarIssue(lookup.issue);
+  writeFailingOutput(file, epoch.epochId, excerpt);
+  const why = `the open issue is the proof: ${lookup.issue.rule} in ${lookup.issue.file}`;
+  narrate(ctx, "reproduce", "Reproduce: the SonarQube issue is open", why, "reproduce/sonar-issue");
+  return output("reproduce", "done", why, epoch, {
+    ...none, outcome: "sonar_open", route: "investigate", excerpt, sonarIssue: JSON.stringify(lookup.issue),
+  });
+}
+
+/** How many self-heal rounds these ports allow. */
+export function healRoundsOf(ctx: CaseContext): number {
+  return ctx.ports.fetchArtifacts === undefined ? 0 : SELF_HEAL_ROUNDS;
+}
+
+/** The self-heal steps after `test-run-1` (none when the ports can't fetch artifacts). */
+export function healSteps(ctx: CaseContext, runTests: () => Promise<TestRun>): StageStep[] {
+  const fetchArtifacts = ctx.ports.fetchArtifacts;
+  return fetchArtifacts === undefined ? [] : Array.from({ length: SELF_HEAL_ROUNDS }, (_, i): StageStep => ({
     id: healStepId(i + 1),
     kind: "activity",
-    run: async ({ prior }) => ({
-      ...(await selfHealRound(i + 1, healedRun(prior, i), { fetchArtifacts, runTests: () => ctx.ports.runTests(1) })),
-    }),
+    run: async ({ prior }) => ({ ...(await selfHealRound(i + 1, healedRun(prior, i), { fetchArtifacts, runTests })) }),
   }));
+}
+
+/** prefetch (when the ports have one), test-run-1, self-heal-1..N (when they can fetch artifacts), test-run-2..3. */
+function reproduceSteps(ctx: CaseContext, testSteps: readonly StageStep[]): StageStep[] {
+  const { prefetch } = ctx.ports;
+  const prefetchStep: StageStep[] = prefetch === undefined ? [] : [{ id: "prefetch", kind: "activity", run: async () => ({ ...(await prefetch()) }) }];
   const [first, ...rest] = testSteps;
-  return [...prefetchStep, ...(first === undefined ? [] : [first]), ...healSteps, ...rest];
+  return [...prefetchStep, ...(first === undefined ? [] : [first]), ...healSteps(ctx, () => ctx.ports.runTests(1)), ...rest];
 }

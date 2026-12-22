@@ -26,6 +26,8 @@ export const BISECT_NODE = "bisect";
 
 const VERDICT = "{{nodes.screen.content.verdict}}";
 const OUTCOME = "{{nodes.reproduce.content.outcome}}";
+/** The open issue of a `sonar_issue` case, as JSON (empty for any other case). */
+const SONAR_ISSUE = "{{nodes.reproduce.content.sonarIssue}}";
 /** The effective kind Investigate settled (the Detective's classification for a case opened as `unknown`). */
 const KIND = "{{nodes.bisect.content.kind}}";
 
@@ -88,13 +90,14 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
       toolStep(BISECT_NODE, "nc_investigate", { arguments: { verdict: VERDICT, diagnosis: "{{nodes.investigate.content}}" } }),
       toolStep("change", "nc_change", {
         arguments: {
-          verdict: VERDICT, outcome: OUTCOME, kind: KIND, diagnosis: "{{nodes.bisect.content.diagnosis}}", culpritSha: "{{nodes.bisect.content.culpritSha}}",
+          verdict: VERDICT, outcome: OUTCOME, kind: KIND, sonarIssue: SONAR_ISSUE, diagnosis: "{{nodes.bisect.content.diagnosis}}", culpritSha: "{{nodes.bisect.content.culpritSha}}",
         },
       }),
       toolStep("verify", "nc_verify", {
         arguments: {
           verdict: VERDICT,
           kind: KIND,
+          sonarIssue: SONAR_ISSUE,
           headSha: "{{nodes.change.content.headSha}}",
           learnedFrom: "{{nodes.change.content.learnedFrom}}",
           lessons: "{{nodes.change.content.lessons}}",

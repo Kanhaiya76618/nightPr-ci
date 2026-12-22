@@ -12,6 +12,7 @@ import type { Finding, Lead } from "../hunt/finding.js";
 import type { JourneyResult } from "../witness/witness.js";
 import type { CaseCandidate } from "../schedule/sources.js";
 import type { SonarCheckResult } from "../verify/sonar-check.js";
+import type { SonarIssueLookup, SonarIssueRef } from "../verify/sonar-issue.js";
 import type { CloudGateResult } from "../verify/sonar-cloud.js";
 import type { SandboxRecovery } from "../reproduce/sandbox-recovery.js";
 import type { PrefetchResult } from "../reproduce/reproducer.js";
@@ -47,7 +48,9 @@ export interface CasePorts {
   /** Verify: build + tests on the fix, run `n`. */
   readonly runVerifyTests: (n: number) => Promise<TestRun>;
   /** Gate 4: the SonarQube MCP Server's analysis of the changed files, base vs fix. */
-  readonly sonarCheck: (changeSet: ChangeSet) => Promise<SonarCheckResult>;
+  readonly sonarCheck: (changeSet: ChangeSet, issue?: SonarIssueRef) => Promise<SonarCheckResult>;
+  /** `sonar_issue` cases: the issue as SonarQube has it now. Unset without a SonarQube project and token. */
+  readonly sonarIssue?: () => Promise<SonarIssueLookup>;
   /** Gate 5: the SonarQube Cloud PR gate at this head SHA. */
   readonly cloudGate: (prNumber: number, headSha: string) => Promise<CloudGateResult>;
   /** Historian lessons for a query (Omega memory, tenant-scoped). */

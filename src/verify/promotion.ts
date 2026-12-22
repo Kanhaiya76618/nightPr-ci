@@ -11,9 +11,16 @@ import path from "node:path";
 
 /** The result of one Verify gate. */
 export interface GateResult {
-  readonly id: "guard" | "tests_x3" | "witness" | "sonar_check" | "cloud_gate" | "eval";
+  readonly id: "guard" | "tests_x3" | "witness" | "sonar_check" | "sonar_issue" | "cloud_gate" | "eval";
   readonly status: "passed" | "failed" | "skipped";
   readonly detail: string;
+  /** The fix can't be promoted without this gate's answer: skipped, it parks the case for a person. */
+  readonly required?: boolean;
+}
+
+/** A gate that had to answer and didn't. */
+export function isUnanswered(g: GateResult): boolean {
+  return g.status === "skipped" && g.required === true;
 }
 
 export interface PromotionOutcome {
@@ -29,6 +36,7 @@ const ORACLE: Readonly<Record<GateResult["id"], GroundTruthCheckInput["oracleKin
   tests_x3: "execution",
   witness: "execution",
   sonar_check: "static_analysis",
+  sonar_issue: "static_analysis",
   cloud_gate: "external",
   eval: "custom",
 };
@@ -49,8 +57,9 @@ export function decide(input: {
   readonly metadata?: JsonObject;
 }): PromotionOutcome {
   const subject = { kind: "code", id: `case-${input.caseId}`, ref: input.branch };
-  // A skipped gate decides nothing: it stays in the proof receipt as skipped, but isn't evidence either way.
-  const checks: GroundTruthCheckInput[] = input.gates.filter((g) => g.status !== "skipped").map((g) => ({
+  // A skipped gate decides nothing: it stays in the proof receipt as skipped, but isn't evidence either way. A skipped
+  // gate that is required goes to the kernel as skipped, which it reads as insufficient evidence: never a promotion.
+  const checks: GroundTruthCheckInput[] = input.gates.filter((g) => g.status !== "skipped" || isUnanswered(g)).map((g) => ({
     id: g.id,
     status: g.status,
     assertions: [g.detail],

@@ -22,6 +22,7 @@ import { DEFAULT_GUARD_POLICY, runCase, type CaseOutcome } from "../workflow/run
 import { runCommand, toolRows, type RunCheck } from "./doctor.js";
 import { ensureWorktree, fetchPullHead, git, mergeBase, pushCommit, revParse, syncMirror } from "./git.js";
 import { CASE_META_EVENT, metaDetail } from "../store/case-meta.js";
+import { signatureFor } from "../store/fingerprint.js";
 import { livePorts, type LivePortsInput, type SonarMcpRunner } from "./ports.js";
 import { huntWitnessPorts } from "./hunt-witness.js";
 import { dockerRunner, type DockerRun } from "../witness/witness.js";
@@ -224,7 +225,7 @@ async function buildLiveCase(payload: CasePayload, deps: LiveCaseDeps, ready: Re
     ...(adapters.prefetchCheckSandbox === undefined ? {} : { prefetchCheckSandbox: adapters.prefetchCheckSandbox }),
     mavenCacheRoot: paths.mavenCache(ws.id, repo.name), mavenScratchRoot: paths.mavenScratch(ws.id, repo.name),
     tirionOptions: tirionOptionsOf(paths, ws, adapters),
-    ...sonarOf(repo, sonarToken, adapters),
+    ...sonarOf(repo, sonarToken, adapters, payload),
     fetchImpl: adapters.fetchImpl, sleep: adapters.sleep,
     recallLessons: (query) => recallLessons(openLessonStore(paths, ws.id, repo.name), query),
     commitMessage: `fix: ${payload.title} (NightCrawler case ${payload.caseId})`,
@@ -249,11 +250,12 @@ async function logCommitMeta(log: NightLog, caseId: string, mirror: string, rang
 }
 
 /** The repo's SonarQube settings for the live ports, when it has a project and a token. */
-function sonarOf(repo: Repo, token: string | undefined, adapters: LiveAdapters): Pick<LivePortsInput, "sonar"> {
+function sonarOf(repo: Repo, token: string | undefined, adapters: LiveAdapters, payload: CasePayload): Pick<LivePortsInput, "sonar" | "sonarIssueKey"> {
   if (repo.sonar === undefined || token === undefined || token === "") {
     return {};
   }
   return {
+    ...(payload.kind === "sonar_issue" ? { sonarIssueKey: signatureFor(payload.kind, payload.signature ?? {}) } : {}),
     sonar: {
       token, organization: repo.sonar.organization, projectKey: repo.sonar.projectKey, mcp: adapters.sonarMcp,
       ...(adapters.sonarMcpImage === undefined ? {} : { mcpImage: adapters.sonarMcpImage }),

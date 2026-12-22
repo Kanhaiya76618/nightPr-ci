@@ -13,6 +13,7 @@ import { commitWorktree, readChangeSet } from "../tools/changeset.js";
 import type { FixerRun, FixerRunOptions } from "../tools/tirion.js";
 import { runSonarCheck, type AnalyzeFn, type McpServerConfig, type SonarCheckResult } from "../verify/sonar-check.js";
 import { sonarCloudClient, waitForCloudGate, type CloudGateResult } from "../verify/sonar-cloud.js";
+import { readSonarIssue, type SonarIssueRef } from "../verify/sonar-issue.js";
 import { fileAt } from "./git.js";
 
 /**
@@ -54,6 +55,8 @@ export interface LivePortsInput {
     readonly docker?: string;
     readonly mcp: SonarMcpRunner;
   };
+  /** The issue a `sonar_issue` case was opened for. */
+  readonly sonarIssueKey?: string;
   readonly fetchImpl: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly recallLessons: (query: string) => Promise<readonly Lesson[]>;
@@ -102,7 +105,8 @@ export function livePorts(input: LivePortsInput): CasePorts {
     runFixer: (task) => fixer(input, task),
     readChangeSet: () => changeSetOf(input),
     runVerifyTests: tests,
-    sonarCheck: (changeSet) => sonarCheck(input, changeSet),
+    sonarCheck: (changeSet, issue) => sonarCheck(input, changeSet, issue),
+    ...sonarIssuePort(input),
     cloudGate: (prNumber, headSha) => cloudGate(input, prNumber, headSha),
     recallLessons: input.recallLessons,
   };
@@ -118,7 +122,17 @@ async function changeSetOf(input: LivePortsInput): Promise<ChangeSet> {
   return readChangeSet(input.worktree, input.baseSha);
 }
 
-async function sonarCheck(input: LivePortsInput, changeSet: ChangeSet): Promise<SonarCheckResult> {
+/** The case's SonarQube issue as it is now, when the case has one and the repo has a project and a token. */
+function sonarIssuePort(input: LivePortsInput): Pick<CasePorts, "sonarIssue"> {
+  const { sonar, sonarIssueKey: issueKey } = input;
+  if (sonar === undefined || issueKey === undefined) {
+    return {};
+  }
+  const query = { projectKey: sonar.projectKey, organization: sonar.organization, issueKey };
+  return { sonarIssue: () => readSonarIssue(sonarCloudClient(sonar.token, input.fetchImpl), query) };
+}
+
+async function sonarCheck(input: LivePortsInput, changeSet: ChangeSet, issue?: SonarIssueRef): Promise<SonarCheckResult> {
   const sonar = input.sonar;
   if (sonar === undefined) {
     return { status: "skipped", newIssues: [], reason: "no SonarQube project and token for this repo" };
@@ -140,7 +154,7 @@ async function sonarCheck(input: LivePortsInput, changeSet: ChangeSet): Promise<
     env: { SONARQUBE_TOKEN: sonar.token, SONARQUBE_ORG: sonar.organization, PATH: process.env["PATH"] ?? "" },
   };
   try {
-    return await sonar.mcp(server, (analyze) => runSonarCheck(files, analyze));
+    return await sonar.mcp(server, (analyze) => runSonarCheck(files, analyze, issue));
   } catch (error) {
     return { status: "skipped", newIssues: [], reason: `SonarQube MCP Server unavailable: ${error instanceof Error ? error.message : String(error)}` };
   }

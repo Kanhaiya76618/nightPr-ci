@@ -5,6 +5,7 @@ import type { NarrationSource } from "../log/night-log.js";
 import { effectiveKind } from "../investigate/effective-kind.js";
 import { DiagnosisSchema, type CaseKind, type StageName, type StageStatus } from "../schemas/case.js";
 import type { Verdict } from "../sentinel/verdict.js";
+import { SonarIssueRefSchema, type SonarIssueRef } from "../verify/sonar-issue.js";
 import { STAGE_AGENT, type CaseContext } from "./context.js";
 import type { StageEpoch } from "./stage-epoch.js";
 
@@ -43,6 +44,12 @@ export function verdictOf(args: StageArgs): Verdict | undefined {
 
 export function quarantined(args: StageArgs): boolean {
   return verdictOf(args) === "quarantine";
+}
+
+/** The open SonarQube issue Reproduce read, for a `sonar_issue` case. */
+export function sonarIssueOf(args: StageArgs): SonarIssueRef | undefined {
+  const raw = optString(args["sonarIssue"]);
+  return raw === undefined ? undefined : SonarIssueRefSchema.parse(JSON.parse(raw));
 }
 
 /** The Detective's classification in a stage's `diagnosis` argument, when it is a valid Diagnosis. */
