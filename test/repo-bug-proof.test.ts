@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkChangeSet, checkProofKept, checkProofPath, type GuardPolicy } from "../src/guard/rules.js";
 import { findingId, type Finding, type Lead } from "../src/hunt/finding.js";
 import { writeProofFile } from "../src/hunt/proof-file.js";
+import { proveLead, type ProofPorts } from "../src/hunt/prove.js";
 import { findingCandidate } from "../src/hunt/repo-hunt.js";
 import { NightLog } from "../src/log/night-log.js";
 import { Paths } from "../src/paths.js";
@@ -233,6 +234,80 @@ const lines = (r: Run) => readLog(r.paths, WS);
 const finished = (r: Run, stage: string) => lines(r).findLast((l) => l.event === "stage.finished" && l.stage === stage)?.detail;
 const delivered = (r: Run) => lines(r).findLast((l) => l.event === "narrate" && l.stage === "deliver")?.why ?? "";
 const committed = (r: Run, sha: string) => git(r.dir, "diff", "--name-status", `${r.base}..${sha}`);
+
+/** The proof as Tirion first writes it: tabs, which spring-javaformat:validate refuses before any test runs. */
+const UNFORMATTED = PROOF_TEST.replaceAll("  ", "\t");
+const FORMAT_FAILURE = [
+  "[INFO] --- spring-javaformat:0.0.43:validate (default) @ spring-petclinic ---",
+  "[ERROR] Failed to execute goal io.spring.javaformat:spring-javaformat-maven-plugin:0.0.43:validate (default) on project spring-petclinic: Formatting violations found in the following files:",
+  `[ERROR]  * ${PROOF}`,
+].join("\n");
+
+/** The sandbox with the target's formatter check: it runs before the tests and stops the build on a tab. */
+function suiteWithOutput(dir: string): { run: TestRun; output: string } {
+  const proof = path.join(dir, PROOF);
+  if (existsSync(proof) && readFileSync(proof, "utf8").includes("\t")) {
+    return { run: { exitCode: 1, failingTests: [], durationMs: 1, timedOut: false, ranTests: false, reason: FORMAT_FAILURE }, output: FORMAT_FAILURE };
+  }
+  const run = suite(dir);
+  return { run, output: run.exitCode === 0 ? "Tests run: 1, Failures: 0" : "[ERROR] OwnerPetsProofTests.petsOfNewOwner:4 java.lang.NullPointerException\nTests run: 1, Failures: 1" };
+}
+
+describe("hunt to draft PR, end to end", () => {
+  it("proves a bug after one formatting repair, queues it with its proof, fixes it and opens a draft PR with the proof test", async () => {
+    const { dir, base } = targetRepo();
+    const tasks: string[] = [];
+    const proofPorts: ProofPorts = {
+      writeProofTest: async (task) => {
+        tasks.push(task);
+        mkdirSync(path.join(dir, path.dirname(PROOF)), { recursive: true });
+        writeFileSync(path.join(dir, PROOF), tasks.length === 1 ? UNFORMATTED : PROOF_TEST);
+        return { final_text: "", outcome: { status: "completed" }, exit_classification: "success", session_id: `s${tasks.length}` };
+      },
+      readChangeSet: async () => {
+        await commitWorktree(dir, "test: NightCrawler proof");
+        return readChangeSet(dir, base);
+      },
+      runTests: async () => suiteWithOutput(dir),
+      readFile: async (file) => readFileSync(path.join(dir, file), "utf8"),
+      reset: async () => {
+        git(dir, "reset", "-q", "--hard", base);
+        git(dir, "clean", "-fdq");
+      },
+    };
+    const finding = await proveLead(lead, proofPorts, POLICY);
+    expect(finding).toMatchObject({ status: "confirmed", proofTest: PROOF, proofContent: PROOF_TEST });
+    expect(tasks).toHaveLength(2);
+    expect(tasks[1]).toContain("> [ERROR] Failed to execute goal io.spring.javaformat");
+    expect(existsSync(path.join(dir, PROOF))).toBe(false);
+
+    const paths = new Paths(mkdtempSync(path.join(tmpdir(), "nc-hunt-e2e-")));
+    const r: Run = { paths, dir, base, payload: candidatePayload(findingCandidate(WS, REPO, finding), new Date()) };
+    expect(r.payload.proof).toMatchObject({ testPath: PROOF, content: PROOF_TEST, rule: lead.rule, findingId: finding.id });
+    const { ports, runFixer } = casePorts(r);
+    expect((await runIt(r, ports, gh(r))).status).toBe("succeeded");
+    expect(runFixer).toHaveBeenCalledTimes(1);
+    expect(runFixer.mock.calls[0]?.[0]).toContain("Follow the project's formatter and style checks");
+    const effects = readEffects(r.paths.replayGithub(WS));
+    expect(duplicateEffects(effects)).toEqual([]);
+    const pr = effects.filter((e) => e.kind === "pr");
+    expect(pr).toHaveLength(1);
+    expect(pr[0]?.body).toContain("### Regression test");
+    const sha = effects.find((e) => e.kind === "push")?.key.split("@")[1] ?? "";
+    expect(committed(r, sha)).toContain(`A\t${PROOF}`);
+    expect(committed(r, sha)).toContain(`M\t${MAIN}`);
+  });
+});
+
+describe("guard rule: never turn a target check off", () => {
+  it("refuses a fix whose added lines switch off a formatter, linter or analyzer", () => {
+    for (const line of ["// @formatter:off", "/* eslint-disable */", "// CHECKSTYLE:OFF", "int x; // NOSONAR", "// spotless:off", "// prettier-ignore"]) {
+      const cs = { files: [{ path: MAIN, added: 1, removed: 0, status: "M" as const, addedLines: [line] }] };
+      expect(checkChangeSet(cs, "nightcrawler/abc", POLICY).map((v) => v.rule)).toContain("check_disabled");
+    }
+    expect(checkChangeSet({ files: [{ path: MAIN, added: 1, removed: 0, status: "M", addedLines: ["return java.util.List.of();"] }] }, "nightcrawler/abc", POLICY)).toEqual([]);
+  });
+});
 
 describe("a repo_bug case end to end", () => {
   it("writes the proof test before the tests run, reproduces with it, fixes, and opens a draft PR with it as the regression test", async () => {

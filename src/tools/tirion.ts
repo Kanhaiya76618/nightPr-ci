@@ -30,6 +30,13 @@ export const GUARD_RULES_TEXT = [
   "- Keep SonarQube checks passing.",
 ].join("\n");
 
+/** In every proof and fix task: the target's own checks (formatter, style, analyzers) run before its tests. */
+export const STYLE_RULE_TEXT = [
+  "Follow the project's formatter and style checks (for example spring-javaformat, Checkstyle, Spotless, ESLint, Prettier):",
+  "write code exactly as they require, since the build runs them before the tests.",
+  "Never skip, disable or weaken any of the project's checks.",
+].join("\n");
+
 export interface TirionArgsInput {
   readonly worktree: string;
   readonly resultFile: string;
@@ -223,6 +230,7 @@ export function buildFixTask(task: FixTask): string {
     "Edit files only. Do not run builds, tests, package managers or wrappers (mvn, mvnw, gradlew, npm):",
     "NightCrawler runs the build and the tests in its own network-free sandbox after you finish.",
     ...doneMeans(task.sonarIssue, task.regressionTest),
+    STYLE_RULE_TEXT,
     "Before you finish, run analyze_code_snippet on each file you changed and fix any new issues.",
     "End with a two-line summary for the log.",
   ].join("\n");

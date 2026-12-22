@@ -630,6 +630,12 @@ that test itself fails, and says "could not reproduce" only when it passes. Chan
 it; the guard rule `proof_test_changed` refuses a fix that edits, leaves out or deletes it; it is in the commit and
 the PR as the regression test. A `repo_bug` without a proof says so and is never called unreproducible.
 
+**A proof that never ran gets one repair.** When a proof run has no test results (the build stopped first, e.g. at
+`spring-javaformat:validate`), Tirion gets the last output lines, as data, once, to repair only its own new test
+file; the guard checks that diff and the proof runs again. Still no results: `suspected`, with the real reason
+("the build stopped before the tests: ..."). Proof and fix tasks tell Tirion to follow the project's formatter and
+style checks; the guard rule `check_disabled` refuses any added line that turns one off.
+
 **Fingerprints:** `pr_review` = `pr:<n>:<headSha>`; a finding = `sha256(rule or pattern + file +
 normalized snippet)`; `repo_bug` = the finding's fingerprint, so the same bug is never reported twice
 across nights.

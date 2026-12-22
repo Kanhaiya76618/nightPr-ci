@@ -22,7 +22,8 @@ export type GuardRule =
   | "proof_non_test"
   | "proof_no_test"
   | "proof_path"
-  | "proof_test_changed";
+  | "proof_test_changed"
+  | "check_disabled";
 
 export interface GuardPolicy {
   readonly maxDiffLines: number;
@@ -107,6 +108,17 @@ export function checkTripwireContent(file: Pick<ChangedFile, "path" | "addedLine
   return [...ids].map((detail) => ({ rule: "tripwire_content", path: file.path, detail }));
 }
 
+/** Comments that switch off a target's formatter, linter or analyzer (matched case-insensitively). */
+export const CHECK_OFF_MARKERS: readonly string[] = [
+  "@formatter:off", "spotless:off", "checkstyle:off", "checkstyle-off", "eslint-disable", "prettier-ignore", "nosonar", "noinspection",
+];
+
+/** The target's checks are never skipped or turned off: no added line may switch one off. */
+export function checkChecksKept(file: Pick<ChangedFile, "path" | "addedLines">): Violation | undefined {
+  const hit = (file.addedLines ?? []).flatMap((line) => CHECK_OFF_MARKERS.filter((m) => line.toLowerCase().includes(m)))[0];
+  return hit === undefined ? undefined : { rule: "check_disabled", path: file.path, detail: `adds "${hit}": the project's checks are never turned off` };
+}
+
 /** Docker, Tirion and Chromium run only after Screen, and never on a quarantined case. */
 export function checkScreenedFirst(verdict: "clear" | "caution" | "quarantine" | undefined): Violation | undefined {
   if (verdict === undefined) {
@@ -138,6 +150,7 @@ export function checkProofChangeSet(changeSet: { readonly files: readonly Change
       isTest ? checkExistingTestEdit(f, policy) : { rule: "proof_non_test", path: f.path, detail: "a proof may only add a new test file" },
       checkForbiddenPath(f.path, policy),
       checkTripwirePath(f.path),
+      checkChecksKept(f),
     ];
   });
   const added = changeSet.files.some((f) => f.status === "A" && matchesAny(policy.testPaths, f.path) !== undefined);
@@ -199,6 +212,7 @@ export function checkChangeSet(changeSet: { readonly files: readonly ChangedFile
     checkTripwirePath(f.path),
     checkForbiddenPath(f.path, policy),
     ...checkTripwireContent(f),
+    checkChecksKept(f),
   ]);
   return [checkBranch(branch), checkDiffCap(lines, policy), ...perFile].filter((v): v is Violation => v !== undefined);
 }
