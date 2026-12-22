@@ -40,7 +40,7 @@ async function loop(input: { paths: Paths; queue: CaseQueue; workspaces: readonl
 }
 
 /** Every poll of the checks source starts by reading the branch head. */
-const BRANCH_HEAD = "/repos/o/r/git/ref/heads/night-integration";
+const BRANCH_HEAD = "/repos/o/r/branches/night-integration";
 const checksPolls = (fake: FakeGithub) => fake.requests.filter((r) => r.path === BRANCH_HEAD);
 
 describe("live polling: a target with no night-integration branch", () => {

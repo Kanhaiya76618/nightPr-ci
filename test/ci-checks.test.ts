@@ -17,7 +17,8 @@ function setup(runs: FakeRun[] = []) {
   fake.refs.set(BRANCH, HEAD);
   fake.workflowRuns.push(...runs);
   const github = new LiveGithub({ repo: "o/r", token: TOKEN, fetchImpl: fake.fetch, sleep: async () => undefined });
-  return { fake, poll: () => pollSource({ workspaceId: "petclinic-team", repo, github }, "checks") };
+  const input = { workspaceId: "petclinic-team", repo, github };
+  return { fake, poll: () => pollSource(input, "checks"), pollPrs: () => pollSource(input, "prs") };
 }
 
 const job = (id: number, name: string, conclusion: string) => ({ id, name, conclusion, html_url: `https://github.com/o/r/actions/runs/1/job/${id}` });
@@ -79,17 +80,43 @@ describe("CI from commit statuses, when Actions has nothing for the head", () =>
   it("names the missing permission instead of looking like a green or missing branch", async () => {
     const actions = setup();
     actions.fake.denied.add("actions");
-    await expect(actions.poll()).rejects.toThrow("the GitHub token cannot read CI of o/r: it needs Actions: read");
+    await expect(actions.poll()).rejects.toThrow(/^the token can't read GitHub Actions runs \(needs Actions: read\)$/);
     const both = setup([run()]);
     both.fake.denied.add("actions").add("statuses");
-    await expect(both.poll()).rejects.toThrow("it needs Actions: read, Commit statuses: read");
+    await expect(both.poll()).rejects.toThrow(
+      /^the token can't read GitHub Actions runs \(needs Actions: read\) or commit statuses \(needs Commit statuses: read\)$/);
   });
 
-  it("says the branch is missing only when it is, and reads no CI then", async () => {
-    const { fake, poll } = setup();
-    fake.refs.delete(BRANCH);
-    expect(await poll()).toEqual({ candidates: [], missing: "no night-integration branch on o/r" });
-    expect(fake.requests).toHaveLength(1);
+  it("a 404 on CI of a branch that exists is a refused read too, not a missing branch", async () => {
+    const { fake, poll } = setup([run()]);
+    fake.failures = ["/actions/runs", `/commits/${HEAD}/status`].map((p) => ({ method: "GET", pathStartsWith: `/repos/o/r${p}`, status: 404, times: 1 }));
+    await expect(poll()).rejects.toThrow("the token can't read GitHub Actions runs (needs Actions: read) or commit statuses");
+  });
+
+  it("names the jobs of a red run when only those are refused", async () => {
+    const { fake, poll } = setup([run()]);
+    fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/actions/runs/10/jobs", status: 403, times: 1 }];
+    await expect(poll()).rejects.toThrow("the token can't read the jobs of Actions run 10 (needs Actions: read)");
+  });
+
+  it("checks the branch first: 404 is 'no branch' and reads no CI, a refused call names the permission", async () => {
+    const missing = setup();
+    missing.fake.refs.delete(BRANCH);
+    expect(await missing.poll()).toEqual({ candidates: [], missing: "no night-integration branch on o/r" });
+    expect(missing.fake.requests.map((r) => r.path)).toEqual(["/repos/o/r/branches/night-integration"]);
+    const refused = setup();
+    refused.fake.denied.add("contents");
+    await expect(refused.poll()).rejects.toThrow(/^the token can't read the night-integration branch \(needs Contents: read\)$/);
+  });
+
+  it("pull requests: refused (403 or 404) names the permission, none open is quiet", async () => {
+    const { fake, pollPrs } = setup();
+    expect(await pollPrs()).toEqual({ candidates: [] });
+    const message = /^the token can't read pull requests \(needs Pull requests: read\)$/;
+    fake.failures = [{ method: "GET", pathStartsWith: "/repos/o/r/pulls", status: 404, times: 1 }];
+    await expect(pollPrs()).rejects.toThrow(message);
+    fake.denied.add("pulls");
+    await expect(pollPrs()).rejects.toThrow(message);
   });
 
   it("does not take a server error for a missing permission", async () => {

@@ -25,7 +25,7 @@ function github(routes: Record<string, unknown>) {
 }
 
 const routes = {
-  "/repos/o/r/git/ref/heads/night-integration": { object: { sha: "a".repeat(40) } },
+  "/repos/o/r/branches/night-integration": { name: "night-integration", commit: { sha: "a".repeat(40) } },
   "/repos/o/r/actions/runs?branch=night-integration&per_page=5": { workflow_runs: [
     { id: 900, workflow_id: 1, head_sha: "a".repeat(40), status: "completed", conclusion: "failure" },
   ] },
@@ -60,7 +60,7 @@ describe("GitHub and SonarQube polling", () => {
   });
 
   it("finds nothing on a repo with no night-integration branch, no PRs and no Sonar project", async () => {
-    expect(await pollRepo({ workspaceId: "team-b", repo: repoB, github: github({}) })).toEqual([]);
+    expect(await pollRepo({ workspaceId: "team-b", repo: repoB, github: github({ "/repos/o/r/pulls?state=open&per_page=30": [] }) })).toEqual([]);
   });
 });
 

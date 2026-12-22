@@ -56,7 +56,7 @@ export class FakeGithub {
   /** Commit statuses per SHA. */
   readonly statuses = new Map<string, { context: string; state: string }[]>();
   /** Read permissions the token lacks: those reads answer 403. */
-  readonly denied = new Set<"actions" | "statuses">();
+  readonly denied = new Set<"contents" | "actions" | "statuses" | "pulls">();
   failures: FakeFailure[] = [];
   defaultBranch = "main";
   admin = false;
@@ -142,6 +142,17 @@ export class FakeGithub {
   }
 
   private ciRoute(rest: string, q: URLSearchParams): Response | undefined {
+    if (rest === "/pulls" && this.denied.has("pulls")) {
+      return refusedToken();
+    }
+    if (rest.startsWith("/branches/")) {
+      const name = rest.slice("/branches/".length);
+      const sha = this.refs.get(name);
+      if (this.denied.has("contents")) {
+        return refusedToken();
+      }
+      return sha === undefined ? Response.json({ message: "Branch not found" }, { status: 404 }) : Response.json({ name, commit: { sha } });
+    }
     if (rest.startsWith("/actions/runs")) {
       if (this.denied.has("actions")) {
         return refusedToken();

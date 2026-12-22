@@ -7,7 +7,7 @@ import type { CaseKind, CasePayload, SignatureFields } from "../schemas/case.js"
 import type { WorkspaceConfig } from "../schemas/config.js";
 import { caseId, signatureFor } from "../store/fingerprint.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
-import { readCi } from "./ci-checks.js";
+import { PULLS_READ, readCi, readUnlessRefused, TokenCannotRead } from "./ci-checks.js";
 
 /**
  * Case sources (SPEC §4): GitHub polling of the target repo (red checks on night-integration, open PRs to
@@ -108,9 +108,9 @@ async function redChecks(input: PollInput): Promise<SourceResult> {
 }
 
 async function openPrs(input: PollInput): Promise<SourceResult> {
-  const raw = await input.github.getJson(`/repos/${input.repo.github}/pulls?state=open&per_page=${POLL_OPEN_PRS}`);
+  const raw = await readUnlessRefused(input.github, `/repos/${input.repo.github}/pulls?state=open&per_page=${POLL_OPEN_PRS}`);
   if (raw === undefined) {
-    return { candidates: [], missing: `pull requests of ${input.repo.github} are not readable` };
+    throw new TokenCannotRead({ what: "pull requests", needs: PULLS_READ });
   }
   const parsed = PullsSchema.safeParse(raw);
   if (!parsed.success) {
