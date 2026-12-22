@@ -58,7 +58,9 @@ and MCP file). A red check on `night-integration` arrives as an `unknown` case, 
 Recorded cases always replay, also under `--live`: replay mode answers each port from `replays/` and never
 calls Docker, Tirion, git or the network.
 
-The API reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and public workspaces from
+People sign in with an email code (`src/auth/`): `NC_LOGIN_EMAILS` (`a@x.com=ws1,ws2;b@y.com=ws3`) says who and for
+which workspaces; `NC_RESEND_API_KEY` and `NC_MAIL_FROM` mail the codes, else they are printed in the crew's terminal.
+The API also reads tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) and public workspaces from
 `NC_PUBLIC_WORKSPACES`. Build the UI with `npm run build:ui`; the API serves `ui/dist`.
 
 ## M4 (bug hunt and Witness)

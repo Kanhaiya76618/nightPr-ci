@@ -49,6 +49,7 @@ attacker would want, how they would try, and what stops them.
 | T12 | Over-scoped token | A token that can write to every repo the user owns | Fine-grained token per workspace, limited to its repos; held only by the Courier process | Config validation refuses classic tokens (`ghp_`) |
 | T13 | Hostile page in the browser | The app under test serves a page that tries to reach the internet | Chromium on an internal Docker network; Omega `allowedOrigins` = the app's origin only | Witness test: an external fetch is blocked |
 | T14 | Report or log tampering | Editing a JSONL log after the fact | HMAC-chained Omega audit ledger per workspace (`omega audit` verifies); logs committed as written | Audit verify in CI on the demo log |
+| T15 | Guessing or stealing a web sign-in | Trying codes for a known email, or probing which emails may sign in | One answer for any email; codes last 10 minutes, work once and allow 5 tries; rate limits per email and per address; 32-byte session tokens stored only as hashes; codes, tokens and addresses never logged | `test/auth-login.test.ts` |
 
 ## 4. Real incidents this design answers
 

@@ -1,4 +1,4 @@
-/** The API token, kept for this browser tab only (sessionStorage), never in the URL or localStorage. */
+/** The session token of an email sign-in (or an API token), kept for this browser tab only (sessionStorage), never in the URL or localStorage. */
 const TOKEN_KEY = "nc-token";
 
 function store(): Storage | undefined {

@@ -394,6 +394,17 @@ table { border-collapse: collapse; width: 100%; }
 .signin label { font-weight: 600; }
 .signin input { font: inherit; padding: 0.45rem 0.55rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); }
 .signin .btn-primary { justify-content: center; padding: 0.5rem; }
+.signin input { font-size: 1rem; min-height: 44px; width: 100%; box-sizing: border-box; }
+.signin .btn { min-height: 44px; justify-content: center; }
+.signin-form { display: grid; gap: 0.6rem; }
+.signin-head { display: flex; align-items: flex-end; justify-content: space-between; min-height: 72px; }
+.signin-code { font-family: var(--mono); letter-spacing: 0.35em; }
+.signin-notice:empty { display: none; }
+.signin-more { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.signin-more .btn { flex: 1 1 auto; }
+.signin-foot { display: flex; justify-content: flex-end; }
+.btn-link { justify-self: start; min-height: 44px; padding: 0; font: inherit; font-size: 0.85rem; color: var(--muted); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.btn-link:hover { color: var(--text); }
 .signin-error { margin: 0; color: var(--failed); font-weight: 600; }
 .signin-hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
 

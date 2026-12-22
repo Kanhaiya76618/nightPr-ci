@@ -12,7 +12,12 @@ const WITNESS_HEARTBEAT_MS = 15_000;
 type CaseParams = { Params: { ws: string; caseId: string } };
 
 /** The case named in the path if the caller's token may read its workspace (the workspace comes from the session); else 404 sent. */
-export type CaseOf = (req: FastifyRequest<CaseParams>, reply: FastifyReply) => { readonly ws: string; readonly caseId: string } | undefined;
+export type CaseOf = (req: FastifyRequest<CaseParams>, reply: FastifyReply) => {
+  readonly ws: string;
+  readonly caseId: string;
+  /** Asked again while a stream is open: a session can end meanwhile. */
+  readonly stillAllowed: () => boolean;
+} | undefined;
 
 /** The saved Witness run of a case (for replay) and its live stream: frames as URLs, actions as they happen. */
 export function witnessRoutes(app: FastifyInstance, paths: Paths, caseOf: CaseOf): void {
@@ -23,7 +28,7 @@ export function witnessRoutes(app: FastifyInstance, paths: Paths, caseOf: CaseOf
   app.get<CaseParams>("/api/ws/:ws/cases/:caseId/witness/live", (req, reply) => {
     const c = caseOf(req, reply);
     if (c !== undefined) {
-      streamWitness(req, reply, paths.witnessJournal(c.ws, c.caseId), c.ws, c.caseId);
+      streamWitness(reply, paths.witnessJournal(c.ws, c.caseId), c);
     }
   });
 }
@@ -73,11 +78,15 @@ function readNew(file: string, offset: number): { text: string; offset: number }
 }
 
 /** The whole run so far, then each new record as the runner writes it, plus a heartbeat. */
-function streamWitness(req: FastifyRequest, reply: FastifyReply, file: string, ws: string, caseId: string): void {
+function streamWitness(reply: FastifyReply, file: string, { ws, caseId, stillAllowed }: NonNullable<ReturnType<CaseOf>>): void {
   let offset = 0;
   reply.hijack();
   reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
   const flush = (): void => {
+    if (!stillAllowed()) {
+      reply.raw.end();
+      return;
+    }
     const next = readNew(file, offset);
     offset = next.offset;
     for (const r of parseWitnessLines(next.text, ws, caseId)) {
@@ -87,7 +96,7 @@ function streamWitness(req: FastifyRequest, reply: FastifyReply, file: string, w
   flush();
   const poll = setInterval(flush, WITNESS_POLL_MS);
   const beat = setInterval(() => reply.raw.write(": heartbeat\n\n"), WITNESS_HEARTBEAT_MS);
-  req.raw.on("close", () => {
+  reply.raw.on("close", () => {
     clearInterval(poll);
     clearInterval(beat);
   });

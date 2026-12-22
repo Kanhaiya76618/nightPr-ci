@@ -59,15 +59,20 @@ side effects: push 1, pr 1, comment 1, label 1, merge 1, pr-body 1
 duplicates: 0
 ```
 
-To watch the same case in the web UI, start the crew with a sign-in token of your choice (here `demo-token`), open
-`http://127.0.0.1:8787` and enter that token:
+To watch the same case in the web UI, start the crew with your email on its sign-in list, open
+`http://127.0.0.1:8787`, enter that email, then the 6-digit code. Without a mail service the code is printed in the
+terminal where the crew runs:
 
 ```bash
 npm run build && npm run build:ui
-NC_API_TOKENS="demo-token=petclinic-team" node dist/index.js start
+NC_LOGIN_EMAILS="you@example.com=petclinic-team" node dist/index.js start
 node dist/index.js run-now petclinic-team petclinic-night   # in a second terminal
 node dist/index.js stop
 ```
+
+To mail the codes instead, set `NC_RESEND_API_KEY` and `NC_MAIL_FROM` (a sender your [Resend](https://resend.com)
+account may use). Scripts can still use a fixed token from `NC_API_TOKENS="token=workspace"`; the sign-in page takes it
+under "Use an API token instead".
 
 ## Pull the plug, live
 

@@ -77,6 +77,10 @@ export class Paths {
   get readModel(): string {
     return path.join(this.state, "nc.sqlite");
   }
+  /** Signed-in web sessions: token hashes, never tokens. */
+  get sessions(): string {
+    return path.join(this.state, "sessions.sqlite");
+  }
   /** Witness evidence for a case: screenshots, videos, traces and `frames/<label>/<journey>/<ts>.jpg`. */
   evidence(workspaceId: string, caseId: string): string {
     return path.join(this.root, "evidence", ws(workspaceId), CaseIdSchema.parse(caseId));

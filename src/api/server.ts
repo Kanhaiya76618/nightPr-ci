@@ -4,6 +4,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { DatabaseSync } from "node:sqlite";
 import { hostLog, type LogLine } from "../log/night-log.js";
 import { z } from "zod";
+import { LoginService, loginWarnings } from "../auth/login.js";
+import { bearerToken, loginRoutes } from "../auth/routes.js";
 import { sleep, warn } from "../cli/output.js";
 import { API_PORT_RETRY_MS } from "../constants.js";
 import { writeRestartFrom } from "../control/requests.js";
@@ -23,13 +25,16 @@ export interface ApiAuth {
   workspacesFor(req: FastifyRequest): ReadonlySet<string>;
   /** Workspaces whose token may ask the crew to stop (a public reader never can). */
   controlsFor?(req: FastifyRequest): ReadonlySet<string>;
+  /** Sign-in by email code (its routes exist only when this is set). */
+  readonly login?: LoginService;
 }
 
 /**
  * Tokens from `NC_API_TOKENS` (`token=ws1,ws2;token2=ws3`) plus `NC_PUBLIC_WORKSPACES` (a read-only demo
- * workspace anyone may see). A workspace the caller can't read answers 404, as if it didn't exist.
+ * workspace anyone may see). With `login`, a session token from an email code works in the same header, for that
+ * email's workspaces only. A workspace the caller can't read answers 404, as if it didn't exist.
  */
-export function envAuth(env: NodeJS.ProcessEnv = process.env): ApiAuth {
+export function envAuth(env: NodeJS.ProcessEnv = process.env, login?: LoginService): ApiAuth {
   const tokens = new Map<string, string[]>();
   for (const pair of (env["NC_API_TOKENS"] ?? "").split(";")) {
     const eq = pair.indexOf("=");
@@ -38,12 +43,12 @@ export function envAuth(env: NodeJS.ProcessEnv = process.env): ApiAuth {
     }
   }
   const pub = (env["NC_PUBLIC_WORKSPACES"] ?? "").split(",").map((w) => w.trim()).filter((w) => w !== "");
-  const granted = (req: FastifyRequest): string[] => {
-    const header = req.headers.authorization ?? "";
-    const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
-    return tokens.get(token) ?? [];
+  const granted = (req: FastifyRequest): readonly string[] => {
+    const token = bearerToken(req);
+    return tokens.get(token) ?? login?.workspacesOf(token) ?? [];
   };
   return {
+    ...(login === undefined ? {} : { login }),
     workspacesFor: (req) => new Set([...pub, ...granted(req)]),
     controlsFor: (req) => new Set(granted(req)),
   };
@@ -68,21 +73,28 @@ function stateWritable(paths: Paths): boolean {
   }
 }
 
-/**
- * The API: reads the projected read model only (never git, Docker, Tirion, a model or a GitHub write), serves
- * one SSE stream per tab with `Last-Event-ID` resume, and the built UI.
- */
-export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstance {
-  const app = Fastify({ logger: false });
-  let db: DatabaseSync | undefined;
-  const model = (): DatabaseSync => (db ??= openReadModel(paths, true));
-  app.addHook("onClose", async () => db?.close());
-
+function probeRoutes(app: FastifyInstance, paths: Paths): void {
   app.get("/healthz", async () => ({ ok: true }));
   app.get("/readyz", async (_req, reply) => {
     const ready = stateWritable(paths);
     return reply.code(ready ? 200 : 503).send({ ok: ready, queue: existsSync(paths.queue) });
   });
+}
+
+/**
+ * The API: reads the projected read model only (never git, Docker, Tirion, a model or a GitHub write), serves
+ * one SSE stream per tab with `Last-Event-ID` resume, and the built UI.
+ */
+export function buildApi(paths: Paths, auth: ApiAuth = envAuth(process.env, new LoginService({ paths, env: process.env }))): FastifyInstance {
+  const app = Fastify({ logger: false });
+  let db: DatabaseSync | undefined;
+  const model = (): DatabaseSync => (db ??= openReadModel(paths, true));
+  app.addHook("onClose", async () => {
+    db?.close();
+    auth.login?.close();
+  });
+
+  probeRoutes(app, paths);
   app.get("/api/workspaces", async (req) => ({ workspaces: [...auth.workspacesFor(req)].sort((a, b) => a.localeCompare(b)) }));
   app.get<{ Params: { ws: string }; Querystring: { limit?: string; offset?: string } }>("/api/ws/:ws/cases", async (req, reply) => {
     const ws = workspaceOf(auth, req, reply);
@@ -113,7 +125,7 @@ export function buildApi(paths: Paths, auth: ApiAuth = envAuth()): FastifyInstan
   app.get<{ Params: { ws: string }; Querystring: { after?: string } }>("/api/ws/:ws/events", (req, reply) => {
     const ws = workspaceOf(auth, req, reply);
     if (ws !== undefined) {
-      streamEvents(req, reply, model(), ws);
+      streamEvents(req, reply, model(), ws, () => auth.workspacesFor(req).has(ws));
     }
   });
   controlRoutes(app, paths, auth, model);
@@ -136,7 +148,7 @@ function caseOf(auth: ApiAuth, model: () => DatabaseSync): CaseOf {
       void reply.code(404).send({ error: "not found" });
       return undefined;
     }
-    return { ws, caseId };
+    return { ws, caseId, stillAllowed: () => auth.workspacesFor(req).has(ws) };
   };
 }
 
@@ -161,8 +173,11 @@ function stopRoute(app: FastifyInstance, paths: Paths, auth: ApiAuth): void {
   });
 }
 
-/** The API's only writes: control requests the crew picks up (stop, restart-from). */
+/** The API's only writes: control requests the crew picks up (stop, restart-from), and sign-in sessions. */
 function controlRoutes(app: FastifyInstance, paths: Paths, auth: ApiAuth, model: () => DatabaseSync): void {
+  if (auth.login !== undefined) {
+    loginRoutes(app, auth.login);
+  }
   stopRoute(app, paths, auth);
   restartRoute(app, paths, auth, model);
 }
@@ -239,12 +254,21 @@ function sseFrame(id: number, line: LogLine): string {
   return `id: ${id}\nevent: ${line.event === "narrate" ? "narrate" : "log"}\ndata: ${JSON.stringify(line)}\n\n`;
 }
 
-/** SSE: backlog after `Last-Event-ID` (or `?after=`), then new rows as they are projected, plus a heartbeat. */
-function streamEvents(req: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply, db: DatabaseSync, ws: string): void {
+/**
+ * SSE: backlog after `Last-Event-ID` (or `?after=`), then new rows as they are projected, plus a heartbeat. It ends when
+ * the caller may no longer read the workspace (signed out, session over, email taken off the list).
+ */
+function streamEvents(
+  req: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply, db: DatabaseSync, ws: string, stillAllowed: () => boolean,
+): void {
   let last = Number(req.headers["last-event-id"] ?? req.query.after ?? 0) || 0;
   reply.hijack();
   reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
   const flush = (): void => {
+    if (!stillAllowed()) {
+      reply.raw.end();
+      return;
+    }
     const rows = eventsAfter(db, ws, last);
     for (const r of rows) {
       reply.raw.write(sseFrame(r.id, r.line));
@@ -258,7 +282,7 @@ function streamEvents(req: FastifyRequest<{ Querystring: { after?: string } }>, 
   flush();
   const poll = setInterval(flush, SSE_POLL_MS);
   const beat = setInterval(() => reply.raw.write(": heartbeat\n\n"), SSE_HEARTBEAT_MS);
-  req.raw.on("close", () => {
+  reply.raw.on("close", () => {
     clearInterval(poll);
     clearInterval(beat);
   });
@@ -321,6 +345,7 @@ async function startWhenPortIsFree(paths: Paths, port: number, retryMs: number):
 }
 
 export async function runApi(paths: Paths, port: number, retryMs: number = API_PORT_RETRY_MS): Promise<void> {
+  loginWarnings(process.env).forEach(warn);
   const app = await startWhenPortIsFree(paths, port, retryMs);
   await new Promise<void>((resolve) => {
     const stop = (): void => {

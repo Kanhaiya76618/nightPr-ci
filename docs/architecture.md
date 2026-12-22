@@ -408,11 +408,10 @@ erDiagram
 
 ### 9.4 Authentication
 
-- Hackathon: GitHub OAuth for the UI (session cookie, `SameSite=Lax`, CSRF token on control requests)
-  and per-workspace API tokens for the CLI. A read-only demo workspace is public so judges can click
-  around.
-- Fallback if time is short: a single admin token plus the public read-only demo workspace. The data
-  model stays multi-tenant either way.
+- Built: a 6-digit email code for the UI. `NC_LOGIN_EMAILS` maps each email to its workspaces and is read on every
+  request, so removing an email ends its access. The session token travels in the `Authorization: Bearer` header (no
+  cookie, so no CSRF token) and lasts 12 hours; only its hash is stored, in `state/sessions.sqlite`.
+- Per-workspace API tokens (`NC_API_TOKENS`) for scripts, and an optional public read-only demo workspace.
 
 ---
 
@@ -431,6 +430,7 @@ state/
   subagents/<ws>/sessions.json   # Omega FileSubagentSessionStore (Tirion sessions)
   audit/<ws>.ledger              # Omega HMAC-chained audit ledger
   secrets.sqlite                 # encrypted per-workspace secrets
+  sessions.sqlite                # signed-in web sessions: token hashes, never tokens
 work/<ws>/<caseId>/              # git worktree for the case branch (deleted after Deliver)
 cache/<ws>/mirrors/<repo>.git    # bare mirrors
 cache/<ws>/deps/<repo>/          # Maven/npm caches mounted read-only into the offline test run

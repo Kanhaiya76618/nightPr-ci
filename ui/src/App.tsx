@@ -4,13 +4,14 @@ import { CaseView } from "./case/CaseView.js";
 import { CasesColumn } from "./case/CasesColumn.js";
 import { Tour } from "./guide/GuideTour.js";
 import { INITIAL_GUIDE_STATE, guideState } from "./guide/guideState.js";
-import { Tabs, TopBar, useGlimHidden, useReducedMotion, useTheme } from "./layout.js";
+import { Tabs, TopBar, useGlimHidden, useReducedMotion, useTheme, type Theme } from "./layout.js";
 import { crew, crewSentence, crewStatus, type LogLine } from "./log-model.js";
 import { LiveConsole } from "./pages/Console.js";
 import { ReportTab } from "./pages/Report.js";
 import { StageViewTab } from "./pages/StageView.js";
 import { TheatreTab } from "./pages/Theatre.js";
 import { parseRoute, type Route } from "./route.js";
+import { logout } from "./login.js";
 import { clearToken, getToken, setToken } from "./token.js";
 import { EmptyState, NO_CASES, Skeleton } from "./ui/EmptyState.js";
 import { GlimLedge } from "./guide/GlimDesk.js";
@@ -18,7 +19,7 @@ import { crewStateOf } from "./guide/glim-pose.js";
 import { logoState } from "./brand/LogoMark.js";
 import { href } from "./route.js";
 import { GlimContext, type DeskSource } from "./guide/glim-context.js";
-import { SignIn } from "./ui/SignIn.js";
+import { SignIn, type SignInFailure } from "./ui/SignIn.js";
 import { useLoad } from "./ui/useLoad.js";
 
 /** After this long with no event, Glim settles back to idle. */
@@ -38,9 +39,9 @@ function useHash(): string {
   return hash;
 }
 
-type Auth = { readonly state: "checking" } | { readonly state: "signin"; readonly error?: string } | { readonly state: "ok"; readonly workspaces: readonly string[] };
+type Auth = { readonly state: "checking" } | { readonly state: "signin"; readonly failure?: SignInFailure } | { readonly state: "ok"; readonly workspaces: readonly string[] };
 
-/** Which workspaces the token (or the public demo) can read; a refused or missing token means the sign-in card. */
+/** Which workspaces the token (or the public demo) can read; a refused or missing token means the sign-in page. */
 function useAuth(attempt: number): Auth {
   const [auth, setAuth] = useState<Auth>({ state: "checking" });
   useEffect(() => {
@@ -49,14 +50,14 @@ function useAuth(attempt: number): Auth {
     api.workspaces().then(
       (workspaces) => {
         if (live) {
-          const empty = hadToken ? { state: "signin" as const, error: "That token can't read any workspace." } : { state: "signin" as const };
+          const empty = hadToken ? { state: "signin" as const, failure: { message: "That sign-in has ended, or its token can't read any workspace." } } : { state: "signin" as const };
           setAuth(workspaces.length > 0 ? { state: "ok", workspaces } : empty);
         }
       },
       (error: unknown) => {
         if (live) {
           const refused = isAuthError(error);
-          setAuth({ state: "signin", ...(hadToken || !refused ? { error: refused ? "That token was refused." : `The API did not answer: ${String(error)}` } : {}) });
+          setAuth({ state: "signin", ...(hadToken || !refused ? { failure: { message: refused ? "That token was refused." : `The API did not answer: ${String(error)}` } } : {}) });
         }
       },
     );
@@ -73,8 +74,8 @@ interface NightLog {
   readonly connected: boolean;
 }
 
-/** The workspace's night log over SSE, feeding Glim, the console and the derived durations. */
-function useNightLog(ws: string, dispatch: (e: Parameters<typeof guideState>[1]) => void): NightLog {
+/** The workspace's night log over SSE, feeding Glim, the console and the derived durations. `onLost` runs when it drops. */
+function useNightLog(ws: string, dispatch: (e: Parameters<typeof guideState>[1]) => void, onLost: () => void): NightLog {
   const [lines, setLines] = useState<readonly LogLine[]>([]);
   const [tick, setTick] = useState(0);
   const [connected, setConnected] = useState(false);
@@ -96,6 +97,7 @@ function useNightLog(ws: string, dispatch: (e: Parameters<typeof guideState>[1])
     }, () => {
       setConnected(false);
       dispatch({ event: "stream.lost" });
+      onLost();
     });
     return () => {
       clearTimeout(idle);
@@ -109,13 +111,34 @@ export function App() {
   const route = parseRoute(useHash());
   const [attempt, setAttempt] = useState(0);
   const auth = useAuth(attempt);
+  const [theme, toggleTheme] = useTheme();
+  const [glimHidden, toggleGlim] = useGlimHidden();
+  const recheck = (): void => setAttempt((a) => a + 1);
   if (auth.state === "checking") {
     return <div className="signin-page"><Skeleton rows={3} /></div>;
   }
   if (auth.state === "signin") {
-    return <SignIn onSignIn={(token) => { setToken(token); setAttempt((a) => a + 1); }} {...(auth.error === undefined ? {} : { error: auth.error })} />;
+    return (
+      <GlimContext.Provider value={{ hidden: glimHidden }}>
+        <SignIn
+          onSignIn={(token) => { setToken(token); recheck(); }} theme={theme} onTheme={toggleTheme}
+          {...(auth.failure === undefined ? {} : { failure: auth.failure })}
+        />
+      </GlimContext.Provider>
+    );
   }
-  return <Console route={route} workspaces={auth.workspaces} onSignOut={() => { clearToken(); setAttempt((a) => a + 1); }} />;
+  const signOut = (): void => {
+    const token = getToken();
+    clearToken();
+    void logout(token);
+    recheck();
+  };
+  return (
+    <Console
+      route={route} workspaces={auth.workspaces} onSignOut={signOut} onAccessEnded={recheck}
+      theme={theme} onTheme={toggleTheme} glimHidden={glimHidden} onGlim={toggleGlim}
+    />
+  );
 }
 
 /** The crew state Glim's desk reads: the stream, the cases, the stop request and whether the night's report exists. */
@@ -133,13 +156,26 @@ function useDeskSource(ws: string, cases: readonly CaseRow[] | undefined, log: N
   };
 }
 
-function Console({ route, workspaces, onSignOut }: { readonly route: Route; readonly workspaces: readonly string[]; readonly onSignOut: () => void }) {
-  const [theme, toggleTheme] = useTheme();
-  const [glimHidden, toggleGlim] = useGlimHidden();
+interface ConsoleProps {
+  readonly route: Route;
+  readonly workspaces: readonly string[];
+  readonly onSignOut: () => void;
+  /** The session is over, or may no longer read this workspace. */
+  readonly onAccessEnded: () => void;
+  readonly theme: Theme;
+  readonly onTheme: () => void;
+  readonly glimHidden: boolean;
+  readonly onGlim: () => void;
+}
+
+function Console({ route, workspaces, onSignOut, onAccessEnded, theme, onTheme, glimHidden, onGlim }: ConsoleProps) {
   const reducedMotion = useReducedMotion();
   const [glim, dispatch] = useReducer(guideState, INITIAL_GUIDE_STATE);
   const ws = route.ws !== undefined && workspaces.includes(route.ws) ? route.ws : workspaces[0] ?? "";
-  const log = useNightLog(ws, dispatch);
+  // A dropped stream is either an API that is away (keep the page) or a session that ended (sign in again).
+  const log = useNightLog(ws, dispatch, () => {
+    api.workspaces().then((now) => (now.includes(ws) ? undefined : onAccessEnded()), () => undefined);
+  });
   const { data: cases } = useLoad(() => api.cases(ws), `${ws}:${log.tick}`);
   const executors = crew(log.lines);
   const caseId = route.tab === "case" || route.tab === "theatre" ? route.id ?? cases?.[0]?.caseId : undefined;
@@ -154,7 +190,7 @@ function Console({ route, workspaces, onSignOut }: { readonly route: Route; read
         ws={ws} workspaces={workspaces} watching={repos.length > 0 ? repos.join(", ") : `all repos of ${ws}`}
         crewStatus={crewStatus(executors)} busy={executors.some((e) => e.busy)}
         logoCrew={logoState({ busy: executors.some((e) => e.busy), stopping: desk.state.stopping, needsYou: desk.state.needsYou })} needsYou={desk.state.needsYou}
-        theme={theme} onTheme={toggleTheme} glimHidden={glimHidden} onGlim={toggleGlim} onSignOut={onSignOut}
+        theme={theme} onTheme={onTheme} glimHidden={glimHidden} onGlim={onGlim} onSignOut={onSignOut}
       />
       <div className="layout">
         <CasesColumn ws={ws} cases={cases} lines={log.lines} {...(caseId === undefined ? {} : { selected: caseId })} />
