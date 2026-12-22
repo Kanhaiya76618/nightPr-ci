@@ -1,11 +1,13 @@
 import { HUNT_REPO_MAX_LEADS } from "../constants.js";
+import { checkFixablePath, DEFAULT_MAX_DIFF_LINES, type GuardPolicy } from "../guard/rules.js";
 import type { Lesson } from "../memory/lessons.js";
 import { findingId, type Lead } from "./finding.js";
 
 /**
- * Hunter leads (docs/architecture.md §17.2), best first: SonarQube bugs and vulnerabilities, then security
+ * Hunter leads (docs/architecture.md §17.2), best first: SonarQube bugs, then vulnerabilities, then security
  * hotspots, then pattern siblings from `bug_pattern` lessons, then Historian hotspots (files most touched by
- * bug fixes). Leads in test files are dropped (existing tests are never ours), duplicates by finding id too.
+ * bug fixes). Dropped: leads in test files (existing tests are never ours), leads in files the Fixer may not change
+ * (CI workflows, wrappers: no unit test can prove them), and duplicates by finding id.
  * Everything here is data from Sonar or PR text: it is quoted to Tirion, never followed.
  */
 export interface SonarIssueInput {
@@ -31,9 +33,20 @@ export interface LeadInput {
   readonly sonarHotspots?: readonly SonarHotspotInput[];
   readonly lessons?: readonly Lesson[];
   readonly max?: number;
+  /** The repo's guard policy: its forbidden and test paths, on top of the built-in ones. */
+  readonly policy?: GuardPolicy;
 }
 
-const BUG_TYPES = new Set(["BUG", "VULNERABILITY"]);
+/** What a hunt found to prove. `none` says why when there is nothing. */
+export interface LeadSearch {
+  readonly leads: readonly Lead[];
+  readonly none?: string;
+}
+
+const BUILT_IN_RULES: GuardPolicy = { maxDiffLines: DEFAULT_MAX_DIFF_LINES, forbiddenPaths: [], testPaths: [] };
+
+/** The SonarQube issue types that are leads, best first. */
+const LEAD_TYPES = ["BUG", "VULNERABILITY"];
 
 export function isTestPath(file: string): boolean {
   const parts = file.split("/");
@@ -63,7 +76,8 @@ function lineOf(line: number | undefined): { line?: number } {
 }
 
 export function rankLeads(input: LeadInput): Lead[] {
-  const issues: Lead[] = (input.sonarIssues ?? []).filter((i) => BUG_TYPES.has(i.type)).map((i) => ({
+  const ranked = LEAD_TYPES.flatMap((type) => (input.sonarIssues ?? []).filter((i) => i.type === type));
+  const issues: Lead[] = ranked.map((i) => ({
     source: "sonar_issue", rule: i.rule, file: fileOf(input.projectKey, i.component), ...lineOf(i.line),
     snippet: i.message, claim: i.message, predicted: predictedFor(i.rule), lessonPrs: [],
   }));
@@ -82,7 +96,7 @@ export function rankLeads(input: LeadInput): Lead[] {
   })));
   const seen = new Set<string>();
   return [...issues, ...hotspots, ...patterns, ...hot]
-    .filter((l) => !isTestPath(l.file))
+    .filter((l) => !isTestPath(l.file) && checkFixablePath(l.file, input.policy ?? BUILT_IN_RULES) === undefined)
     .filter((l) => {
       const id = findingId(l);
       const fresh = !seen.has(id);

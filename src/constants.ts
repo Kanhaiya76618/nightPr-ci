@@ -108,6 +108,8 @@ export const FAILING_OUTPUT_FILE = "failing-output.txt";
 /** Hunter: leads proved per repo hunt (`hunt.repo.maxCandidates`) and per PR; failing output shown in a review comment. */
 export const HUNT_REPO_MAX_LEADS = 5;
 export const HUNT_PR_MAX_LEADS = 3;
+/** Hunter: SonarQube issues read per hunt (its largest page), so ranking sees every bug before the cap. */
+export const SONAR_LEADS_PAGE = 500;
 export const REVIEW_OUTPUT_MAX_CHARS = 1_500;
 /** Courier: the longest one-line quote in a PR body. */
 export const PR_BODY_INLINE_MAX_CHARS = 300;

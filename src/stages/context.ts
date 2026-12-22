@@ -9,6 +9,7 @@ import type { ScreenInput, SentinelContext, SentinelPorts } from "../sentinel/ty
 import type { GithubPort } from "../tools/github-port.js";
 import type { Lesson } from "../memory/lessons.js";
 import type { Finding, Lead } from "../hunt/finding.js";
+import type { LeadSearch } from "../hunt/leads.js";
 import type { JourneyResult } from "../witness/witness.js";
 import type { CaseCandidate } from "../schedule/sources.js";
 import type { SonarCheckResult } from "../verify/sonar-check.js";
@@ -57,7 +58,7 @@ export interface CasePorts {
   readonly recallLessons?: (query: string) => Promise<readonly Lesson[]>;
   /** Hunter (`pr_review` cases): leads, and proving one with a new failing test (proof-first). */
   readonly hunt?: {
-    readonly leads: () => Promise<readonly Lead[]>;
+    readonly leads: () => Promise<LeadSearch>;
     readonly prove: (lead: Lead) => Promise<Finding>;
   };
   /** Deliver of a `repo_hunt` case: put candidates on the fair queue (deduped by case id). */

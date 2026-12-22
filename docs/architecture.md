@@ -609,7 +609,8 @@ case per head SHA.
 ### 17.2 Repo bug hunt (`repo_bug` cases)
 
 When the default branch is green and budget remains, Hunter ranks leads:
-- SonarQube bugs, vulnerabilities and security hotspots on the default branch (Sonar finds, we prove);
+- SonarQube bugs first, then vulnerabilities and security hotspots, on the default branch (Sonar finds, we prove);
+  leads in files the Fixer may not change (such as `.github/workflows`) are dropped;
 - Historian hotspots: the files most often touched by past bug-fix PRs;
 - pattern siblings: code that looks like a past bug fix ("PR #41 added a null check in
   `OwnerController`; `VetController` has the same pattern without one").

@@ -72,6 +72,10 @@ function deliverWhy(args: StageArgs, prNumber: number, merged: boolean, kind: st
   if (verdictOf(args) === "quarantine") {
     return "quarantined by Screen: nothing from it ran (Security section, Needs you)";
   }
+  const noLeads = optString(args["noLeads"]);
+  if (noLeads !== undefined) {
+    return `no bug to hunt: ${noLeads}`;
+  }
   if (args["outcome"] === "passed") {
     return "could not reproduce: all test runs passed";
   }

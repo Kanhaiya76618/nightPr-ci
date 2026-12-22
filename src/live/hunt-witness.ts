@@ -2,10 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Sandbox } from "@future-agi/omega-core";
 import { z } from "zod";
-import { HUNT_PR_MAX_LEADS, HUNT_REPO_MAX_LEADS } from "../constants.js";
+import { HUNT_PR_MAX_LEADS, HUNT_REPO_MAX_LEADS, SONAR_LEADS_PAGE } from "../constants.js";
 import type { GuardPolicy } from "../guard/rules.js";
-import type { Lead } from "../hunt/finding.js";
-import { rankLeads, type SonarHotspotInput, type SonarIssueInput } from "../hunt/leads.js";
+import { rankLeads, type LeadSearch, type SonarHotspotInput, type SonarIssueInput } from "../hunt/leads.js";
 import { proveLead } from "../hunt/prove.js";
 import type { NightLog } from "../log/night-log.js";
 import type { Lesson } from "../memory/lessons.js";
@@ -70,10 +69,12 @@ const HotspotsSchema = z.object({ hotspots: z.array(z.object({ key: z.string(), 
 /** Leads from SonarQube (the PR's analysis, or the default branch's when `prNumber` is undefined) and lessons. */
 function huntPort(input: HuntWitnessInput, prNumber: number | undefined): NonNullable<CasePorts["hunt"]> {
   return {
-    leads: async (): Promise<Lead[]> => {
-      const sonar = await sonarLeads(input, prNumber);
+    leads: async (): Promise<LeadSearch> => {
+      const { none, ...sonar } = await sonarLeads(input, prNumber);
       const lessons = await input.recall(`bug ${input.payload.title}`).catch(() => [] as Lesson[]);
-      return rankLeads({ projectKey: input.repo.sonar?.projectKey ?? "", ...sonar, lessons, max: prNumber === undefined ? HUNT_REPO_MAX_LEADS : HUNT_PR_MAX_LEADS });
+      const max = prNumber === undefined ? HUNT_REPO_MAX_LEADS : HUNT_PR_MAX_LEADS;
+      const leads = rankLeads({ projectKey: input.repo.sonar?.projectKey ?? "", ...sonar, lessons, max, policy: input.policy });
+      return leads.length > 0 ? { leads } : { leads, none };
     },
     prove: (lead) => proveLead(lead, {
       writeProofTest: async (task) => (await input.tirion({ ...input.tirionOptions, worktree: input.worktree, caseDir: input.caseDir, task })).result,
@@ -94,22 +95,40 @@ function huntPort(input: HuntWitnessInput, prNumber: number | undefined): NonNul
   };
 }
 
+interface SonarLeads {
+  readonly sonarIssues: readonly SonarIssueInput[];
+  readonly sonarHotspots: readonly SonarHotspotInput[];
+  /** Why there is no lead, if none is left after ranking. */
+  readonly none: string;
+}
+
+const noSonarLeads = (none: string): SonarLeads => ({ sonarIssues: [], sonarHotspots: [], none });
+
 /** SonarQube's own analysis of the PR (bugs, vulnerabilities, hotspots); none when there is no project or Sonar is down. */
-async function sonarLeads(input: HuntWitnessInput, prNumber: number | undefined): Promise<{ sonarIssues: SonarIssueInput[]; sonarHotspots: SonarHotspotInput[] }> {
+async function sonarLeads(input: HuntWitnessInput, prNumber: number | undefined): Promise<SonarLeads> {
   const project = input.repo.sonar;
-  if (project === undefined || input.sonarToken === undefined || input.sonarToken === "") {
-    return { sonarIssues: [], sonarHotspots: [] };
+  if (project === undefined) {
+    return noSonarLeads("no SonarQube project is set for this repo");
+  }
+  if (input.sonarToken === undefined || input.sonarToken === "") {
+    return noSonarLeads("SonarQube is unavailable: no SonarQube token is set for this workspace");
   }
   const client = sonarCloudClient(input.sonarToken, input.fetchImpl);
   const key = encodeURIComponent(project.projectKey);
   const pr = prNumber === undefined ? "" : `&pullRequest=${prNumber}`;
   try {
-    const issues = IssuesSchema.parse(await client.get(`/api/issues/search?componentKeys=${key}${pr}&types=BUG,VULNERABILITY&resolved=false`));
+    const issues = IssuesSchema.parse(await client.get(`/api/issues/search?componentKeys=${key}${pr}&types=BUG,VULNERABILITY&resolved=false&ps=${SONAR_LEADS_PAGE}`));
     const hotspots = HotspotsSchema.safeParse(await client.get(`/api/hotspots/search?projectKey=${key}${pr}`));
-    return { sonarIssues: issues.issues, sonarHotspots: hotspots.success ? hotspots.data.hotspots : [] };
+    const sonarHotspots = hotspots.success ? hotspots.data.hotspots : [];
+    const open = issues.issues.length + sonarHotspots.length;
+    const none = open === 0
+      ? "SonarQube has no open bug, vulnerability or security hotspot"
+      : `SonarQube has ${open} open issue(s), but only in tests or in files the Fixer may not change`;
+    return { sonarIssues: issues.issues, sonarHotspots, none };
   } catch (error) {
-    input.log.write({ caseId: input.payload.caseId, agent: "Hunter", event: "hunt.sonar_unavailable", detail: error instanceof Error ? error.message : String(error) });
-    return { sonarIssues: [], sonarHotspots: [] };
+    const detail = error instanceof Error ? error.message : String(error);
+    input.log.write({ caseId: input.payload.caseId, agent: "Hunter", event: "hunt.sonar_unavailable", detail });
+    return noSonarLeads(`SonarQube is unavailable: ${detail}`);
   }
 }
 

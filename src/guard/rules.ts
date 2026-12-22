@@ -120,7 +120,11 @@ export function checkUntrustedWrite(untrustedText: boolean, mutating: boolean): 
     : undefined;
 }
 
-/** The guard's re-check of a ChangeSet after every Tirion run, whatever Tirion reported. */
+/** Why the Fixer may not change an existing file, whatever the change; undefined when it may. */
+export function checkFixablePath(filePath: string, policy: GuardPolicy): Violation | undefined {
+  return checkTripwirePath(filePath) ?? checkForbiddenPath(filePath, policy) ?? checkExistingTestEdit({ path: filePath, status: "M" }, policy);
+}
+
 /**
  * Proof-first (SPEC §8): a proof diff may only add new test files. Any change to a non-test file, any edit to
  * an existing test, and a diff with no new test at all are refused, as are forbidden and tripwire paths.
@@ -140,6 +144,7 @@ export function checkProofChangeSet(changeSet: { readonly files: readonly Change
   return violations.length > 0 ? violations : none;
 }
 
+/** The guard's re-check of a ChangeSet after every Tirion run, whatever Tirion reported. */
 export function checkChangeSet(changeSet: { readonly files: readonly ChangedFile[] }, branch: string, policy: GuardPolicy): Violation[] {
   const lines = changeSet.files.reduce((n, f) => n + f.added + f.removed, 0);
   const perFile = changeSet.files.flatMap((f) => [

@@ -108,9 +108,7 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
       }),
       toolStep("deliver", "nc_deliver", {
         arguments: {
-          verdict: VERDICT,
-          outcome: OUTCOME,
-          kind: KIND,
+          verdict: VERDICT, outcome: OUTCOME, kind: KIND,
           prNumber: "{{nodes.verify.content.prNumber}}",
           promotion: "{{nodes.verify.content.promotion}}",
           cloudGatePassed: "{{nodes.verify.content.cloudGatePassed}}",
@@ -118,6 +116,7 @@ export function caseWorkflow(detective: AgentSpec): AgentWorkflow {
           gates: "{{nodes.verify.content.gates}}",
           parked: "{{nodes.verify.content.parked}}",
           findings: "{{nodes.change.content.findings}}",
+          noLeads: "{{nodes.change.content.noLeads}}",
         },
       }),
       outputStep("final", { inputFrom: "nodes.deliver.content" }),
