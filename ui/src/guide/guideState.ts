@@ -20,6 +20,23 @@ export interface GuideState {
   readonly segments: readonly SegmentGlow[];
   readonly lamp: Lamp;
   readonly bubble?: Bubble;
+  /** The current case recorded an ending that is not a fix: its completion is no reason to be happy. */
+  readonly noFix?: boolean;
+}
+
+/** A `case.meta` detail that records an ending other than `fixed`. */
+export function endsWithoutFix(detail: string): boolean {
+  try {
+    const ending = (JSON.parse(detail) as { ending?: unknown } | null)?.ending;
+    return typeof ending === "string" && ending !== "fixed";
+  } catch {
+    return false;
+  }
+}
+
+/** The state without the current case's ending (it is over). */
+function settled(s: GuideState): GuideState {
+  return { mood: s.mood, segments: s.segments, lamp: s.lamp, ...(s.bubble === undefined ? {} : { bubble: s.bubble }) };
 }
 
 /** The part of a night-log line (from the SSE stream) Glim reads, plus `stream.lost` and `idle` from the page. */
@@ -77,10 +94,13 @@ export function guideState(prev: GuideState, e: CrewEvent): GuideState {
       return { ...withSegment(prev, e.stage, "failed"), mood: "sad" };
     case "narrate":
       return onNarrate(prev, e);
+    case "case.meta":
+      return endsWithoutFix(e.detail ?? "") ? { ...prev, noFix: true } : prev;
     case "case.completed":
-      return { ...prev, mood: "happy" };
+      // Only a fix is a reason to be happy; a case that ended without one is just over.
+      return { ...settled(prev), mood: prev.noFix === true ? "idle" : "happy" };
     case "case.failed":
-      return { ...prev, mood: "sad" };
+      return { ...settled(prev), mood: "sad" };
     case "case.resumed":
       return onResume(prev, e);
     case "stream.lost":

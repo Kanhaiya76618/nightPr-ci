@@ -18,6 +18,8 @@ export interface StageGraphProps {
   /** Where Glim stood on the last render of this case (undefined on the first). */
   readonly previousAt: number | undefined;
   readonly asleep?: boolean;
+  /** The case's status: Glim jumps for joy only for a case that was fixed. */
+  readonly caseStatus?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface StageGraphProps {
  * current box. No legend: each box's tooltip says its status and why.
  */
 export function StageGraph(p: StageGraphProps) {
-  const pose = glimPose(p.stages.map((s) => s.status), p.previousAt, p.reducedMotion);
+  const pose = glimPose(p.stages.map((s) => s.status), p.previousAt, p.reducedMotion, p.caseStatus);
   return (
     <section className="graph" aria-label="Stage graph" data-tour="pipeline">
       <GlimTrack pose={pose} stageName={STAGE_NAMES[pose.at] ?? "trigger"} count={p.stages.length} {...(p.asleep === undefined ? {} : { asleep: p.asleep })} />

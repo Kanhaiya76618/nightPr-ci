@@ -39,6 +39,9 @@ export interface CaseRow {
   readonly model?: string;
   /** Why the case waits for a person (e.g. it ran out of attempts, with its last error). */
   readonly needsYou?: string;
+  /** How the case ended (recorded by Deliver), and why in the Courier's words. */
+  readonly ending?: string;
+  readonly endingWhy?: string;
 }
 
 export interface Narration extends CrewEvent {

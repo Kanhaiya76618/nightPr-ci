@@ -47,6 +47,9 @@ export const LOGIN_BODY_MAX_BYTES = 2_048;
 /** The mail service's answer to a sign-in code. */
 export const MAIL_TIMEOUT_MS = 10_000;
 
+/** The longest reason kept for a case waiting in Needs you, or for how a case ended. */
+export const NEEDS_YOU_MAX_CHARS = 2_000;
+
 /** Default per-workspace concurrency cap (SPEC §4.2). */
 export const DEFAULT_MAX_CONCURRENT_CASES = 2;
 /** Default API port. */

@@ -6,7 +6,7 @@ import { GlimContext } from "../guide/glim-context.js";
 import { currentStageIndex } from "../guide/glim-pose.js";
 import { caseFacts, stageDurations, type LogLine } from "../log-model.js";
 import { href } from "../route.js";
-import { STATUS_META, formatDuration, titleCase, toStatus } from "../stage-cell.js";
+import { STATUS_META, formatDuration, isEndedWithoutFix, titleCase, toStatus } from "../stage-cell.js";
 import { WitnessBrowser } from "../witness/WitnessBrowser.js";
 import {
   activeTime, caseTitle, defaultSelection, failureSummary, firstErrorLine, resumeRow, stageSteps, stepLogLines, statusWord,
@@ -205,12 +205,13 @@ export function CaseScreen(p: CaseScreenProps) {
       <header className="case-header">
         <div className="case-heading">
           <p className={`case-status case-status-${toStatus(status)}`}><StatusIcon status={status} /> <span className="status-word">{statusWord(status)}</span></p>
+          {c.endingWhy !== undefined && isEndedWithoutFix(status) ? <p className="case-ending-why">{c.endingWhy}</p> : null}
           <h1 className="case-title">{caseTitle(c, summary)}</h1>
           <MetaLine c={c} lines={p.lines} now={p.now} />
         </div>
         <Actions ws={ws} c={c} />
       </header>
-      <StageGraph stages={stages} selected={selected.stage} hrefFor={(s) => href.case(ws, c.caseId, s)} reducedMotion={p.reducedMotion} previousAt={previousAt} {...(p.asleep === undefined ? {} : { asleep: p.asleep })} />
+      <StageGraph stages={stages} caseStatus={status} selected={selected.stage} hrefFor={(s) => href.case(ws, c.caseId, s)} reducedMotion={p.reducedMotion} previousAt={previousAt} {...(p.asleep === undefined ? {} : { asleep: p.asleep })} />
       <div className="case-body">
         <div className="case-left">
           <StageList ws={ws} c={c} stages={stages} steps={steps} selected={selected} {...(c.resumed ? { resumed: resumeRow(p.lines, c.caseId) ?? "Resumed after restart" } : {})} />

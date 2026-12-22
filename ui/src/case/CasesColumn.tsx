@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { CaseRow } from "../api.js";
 import { caseGroup, repoWatch, type CaseGroup, type LogLine } from "../log-model.js";
 import { href } from "../route.js";
+import { isEndedWithoutFix } from "../stage-cell.js";
 import { StatusIcon } from "./CaseScreen.js";
 import { EmptyState, NO_CASES, Skeleton } from "../ui/EmptyState.js";
 
@@ -23,6 +24,7 @@ export function CaseCards({ ws, cases, selected }: { readonly ws: string; readon
         <li key={c.caseId}>
           <a className="case-item" href={href.case(ws, c.caseId)} aria-current={c.caseId === selected ? "page" : undefined}>
             <span className="case-item-title"><StatusIcon status={c.status} /> {c.title}</span>
+            {c.endingWhy !== undefined && isEndedWithoutFix(c.status) ? <span className="case-item-why">{c.endingWhy}</span> : null}
             <time className="muted num" dateTime={c.updatedAt}>{c.night} {time(c.updatedAt)}</time>
           </a>
         </li>

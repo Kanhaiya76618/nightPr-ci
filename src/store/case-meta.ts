@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { MAX_CASE_ATTEMPTS } from "../constants.js";
+import { MAX_CASE_ATTEMPTS, NEEDS_YOU_MAX_CHARS } from "../constants.js";
 import type { CasePayload } from "../schemas/case.js";
 import type { Config } from "../schemas/config.js";
+import { CASE_ENDINGS } from "./case-ending.js";
 import { REPLAY_DETECTIVE_MODEL } from "../workflow/case-workflow.js";
 
 /**
@@ -9,8 +10,7 @@ import { REPLAY_DETECTIVE_MODEL } from "../workflow/case-workflow.js";
  * run it came from, the attempt and the model. Written as one `case.meta` night-log line (JSON in `detail`) when a
  * worker leases the case, and again when a live case resolves its commit; the read model merges them.
  */
-/** The longest Needs you reason kept in the read model. */
-export const NEEDS_YOU_MAX_CHARS = 2_000;
+export { NEEDS_YOU_MAX_CHARS } from "../constants.js";
 
 export const CaseMetaSchema = z.object({
   repo: z.string().optional(),
@@ -30,6 +30,9 @@ export const CaseMetaSchema = z.object({
   model: z.string().optional(),
   /** Why the case waits for a person (a `case.needs_person` line), e.g. it ran out of attempts. */
   needsYou: z.string().max(NEEDS_YOU_MAX_CHARS).optional(),
+  /** How the case ended (Deliver records it), and the reason in the Courier's words. */
+  ending: z.enum(CASE_ENDINGS).optional(),
+  endingWhy: z.string().max(NEEDS_YOU_MAX_CHARS).optional(),
 });
 export type CaseMeta = z.infer<typeof CaseMetaSchema>;
 

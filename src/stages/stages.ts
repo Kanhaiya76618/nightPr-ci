@@ -5,6 +5,8 @@ import { enqueueFindingsStep } from "../hunt/repo-hunt.js";
 import { DEFAULT_MAX_DIFF_LINES } from "../guard/rules.js";
 import { INTEGRATION_BRANCH } from "../tools/github-port.js";
 import type { CaseContext } from "./context.js";
+import type { CaseEnding } from "../store/case-ending.js";
+import { recordEnding } from "./ending.js";
 import { runStageEpoch, type StageStep } from "./stage-epoch.js";
 import { kindOf, narrate, optNumber, optString, output, verdictOf, type StageArgs } from "./stage-util.js";
 
@@ -30,7 +32,8 @@ export async function deliver(ctx: CaseContext, args: StageArgs): Promise<JsonOb
   const merge = prNumber > 0 && promotion === "promote" && args["cloudGatePassed"] === true;
   const steps: StageStep[] = prNumber > 0 ? prSteps(ctx, prNumber, args, merge) : reviewSteps(ctx, args);
   const epoch = await runStageEpoch(ctx, "deliver", [...steps, { id: "report-entry", kind: "compute", run: () => ({ prNumber, promotion }) }]);
-  const why = steps.length > 0 && prNumber === 0 ? reviewWhy(args, ctx.payload.kind) : deliverWhy(args, prNumber, merge, kindOf(ctx, args));
+  const { why, ending } = deliverOutcome(ctx, args, prNumber, merge);
+  recordEnding(ctx, "Courier", "deliver", ending, why);
   narrate(ctx, "deliver", "Case written to the morning report", why, "report-entry");
   return output("deliver", merge || prNumber === 0 ? "done" : "needs_person", why, epoch, { prNumber, merged: merge });
 }
@@ -52,50 +55,70 @@ function reviewSteps(ctx: CaseContext, args: StageArgs): StageStep[] {
   return [postFindingsStep({ github: ctx.github, caseId: ctx.payload.caseId }, target.prNumber, target.sha, findings)];
 }
 
-function reviewWhy(args: StageArgs, kind: string): string {
+/** How a case ended, and why in the Courier's words. */
+interface Outcome {
+  readonly why: string;
+  readonly ending: CaseEnding;
+}
+
+/** A hunt that got as far as the Hunter is a review (or a hunt), never "could not reproduce". */
+function deliverOutcome(ctx: CaseContext, args: StageArgs, prNumber: number, merged: boolean): Outcome {
+  const kind = ctx.payload.kind;
+  const hunted = (kind === "pr_review" || kind === "repo_hunt") && prNumber === 0 && verdictOf(args) !== "quarantine"
+    && optString(args["noLeads"]) === undefined && (optString(args["findings"]) ?? "") !== "";
+  return hunted ? reviewOutcome(args, kind) : caseOutcome(args, prNumber, merged, kindOf(ctx, args));
+}
+
+function reviewOutcome(args: StageArgs, kind: string): Outcome {
   const findings = parseFindings(optString(args["findings"]));
   const confirmed = findings.filter((f) => f.status === "confirmed").length;
   if (kind === "repo_hunt") {
-    return `${confirmed} proved bug(s) queued as repo_bug cases; ${findings.length - confirmed} suspected, not proven`;
+    return { why: `${confirmed} proved bug(s) queued as repo_bug cases; ${findings.length - confirmed} suspected, not proven`, ending: "hunted" };
   }
-  return `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`;
+  if (findings.length === 0) {
+    return { why: "no review posted: the Hunter found nothing to report", ending: "reviewed" };
+  }
+  return { why: `review posted (event COMMENT): ${confirmed} proved finding(s), ${findings.length - confirmed} suspected`, ending: "reviewed" };
 }
 
 /** Why a `sonar_issue` case ended at Reproduce. */
-const SONAR_OUTCOMES: Readonly<Record<string, string>> = {
-  sonar_closed: "the SonarQube issue is already closed: nothing to fix",
-  needs_proof: "SonarQube calls this a bug, so it needs a failing test first: left to the bug hunt, nothing changed",
-  sonar_unavailable: "the SonarQube issue could not be read (Needs you)",
+const SONAR_OUTCOMES: Readonly<Record<string, Outcome>> = {
+  sonar_closed: { why: "the SonarQube issue is already closed: nothing to fix", ending: "nothing_to_fix" },
+  needs_proof: { why: "SonarQube calls this a bug, so it needs a failing test first: left to the bug hunt, nothing changed", ending: "needs_proof" },
+  sonar_unavailable: { why: "the SonarQube issue could not be read (Needs you)", ending: "sonar_unavailable" },
 };
 
-function deliverWhy(args: StageArgs, prNumber: number, merged: boolean, kind: string): string {
+function caseOutcome(args: StageArgs, prNumber: number, merged: boolean, kind: string): Outcome {
   if (verdictOf(args) === "quarantine") {
-    return "quarantined by Screen: nothing from it ran (Security section, Needs you)";
+    return { why: "quarantined by Screen: nothing from it ran (Security section, Needs you)", ending: "quarantined" };
   }
   const noLeads = optString(args["noLeads"]);
   if (noLeads !== undefined) {
-    return `no bug to hunt: ${noLeads}`;
+    return { why: `no bug to hunt: ${noLeads}`, ending: "no_leads" };
   }
   if (args["outcome"] === "passed") {
-    return "could not reproduce: all test runs passed";
+    return { why: "could not reproduce: all test runs passed", ending: "not_reproduced" };
   }
   const sonar = SONAR_OUTCOMES[optString(args["outcome"]) ?? ""];
   if (sonar !== undefined) {
     return sonar;
   }
   if (args["outcome"] === "could_not_run") {
-    return "infra_error: the tests could not run (Needs you)";
+    return { why: "infra_error: the tests could not run (Needs you)", ending: "could_not_run" };
   }
   const parked = optString(args["parked"]);
   if (prNumber === 0 && parked !== undefined) {
-    return `fix parked, no PR opened: Needs you: ${parked}`;
+    return { why: `fix parked, no PR opened: Needs you: ${parked}`, ending: "parked" };
   }
   if (prNumber === 0) {
-    return `report-only case (kind ${kind})`;
+    return { why: `report-only case (kind ${kind})`, ending: "report_only" };
   }
   return merged
-    ? `PR #${prNumber} merged into ${INTEGRATION_BRANCH}; waiting for a person to review`
-    : `PR #${prNumber} stays a draft (promotion: ${optString(args["promotion"]) ?? "none"}): Needs you${parked === undefined ? "" : `: ${parked}`}`;
+    ? { why: `PR #${prNumber} merged into ${INTEGRATION_BRANCH}; waiting for a person to review`, ending: "fixed" }
+    : {
+      why: `PR #${prNumber} stays a draft (promotion: ${optString(args["promotion"]) ?? "none"}): Needs you${parked === undefined ? "" : `: ${parked}`}`,
+      ending: "draft",
+    };
 }
 
 function prSteps(ctx: CaseContext, prNumber: number, args: StageArgs, merge: boolean): StageStep[] {

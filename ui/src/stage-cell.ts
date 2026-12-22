@@ -2,7 +2,12 @@
  * Status vocabulary for every pill, dot and Stage View cell. Each status has its own colour (CSS class), icon and
  * text label, so no state is told by colour alone.
  */
-export type StageStatus = "done" | "running" | "needs_person" | "failed" | "skipped" | "pending" | "cancelled";
+/** How a case can end without a fix while needing nobody: each says so in its own neutral words, never Passed. */
+export const ENDED_WITHOUT_FIX = ["not_reproduced", "nothing_to_fix", "no_leads", "reviewed", "report_only"] as const;
+export type EndedStatus = (typeof ENDED_WITHOUT_FIX)[number];
+export const isEndedWithoutFix = (status: string): boolean => (ENDED_WITHOUT_FIX as readonly string[]).includes(status);
+
+export type StageStatus = "done" | "running" | "needs_person" | "failed" | "skipped" | "pending" | "cancelled" | EndedStatus;
 
 export interface StatusMeta {
   readonly icon: string;
@@ -18,6 +23,11 @@ export const STATUS_META: Readonly<Record<StageStatus, StatusMeta>> = {
   skipped: { icon: "–", label: "Skipped" },
   pending: { icon: "○", label: "Waiting" },
   cancelled: { icon: "⊘", label: "Cancelled" },
+  not_reproduced: { icon: "↻", label: "Not reproduced" },
+  nothing_to_fix: { icon: "∅", label: "Nothing to fix" },
+  no_leads: { icon: "◌", label: "Nothing to hunt" },
+  reviewed: { icon: "✎", label: "Reviewed" },
+  report_only: { icon: "≡", label: "Report only" },
 };
 
 /** A status from the read model; anything unknown counts as not run (never as success). */

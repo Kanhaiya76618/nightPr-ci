@@ -109,6 +109,15 @@ h4 { margin: 0.9rem 0 0.25rem; font-size: 0.85rem; color: var(--muted); text-tra
 .chip-skipped { color: var(--skip); border: 1px dashed var(--skip); }
 .chip-pending { color: var(--muted); border: 1px solid var(--border); }
 .chip-cancelled { color: var(--skip); border: 1px solid var(--skip); }
+/* A case that ended without a fix: neutral, never the pass green. */
+.chip-not_reproduced, .chip-nothing_to_fix, .chip-no_leads, .chip-reviewed, .chip-report_only { color: var(--muted); border: 1px solid var(--muted); }
+.st-not_reproduced, .st-nothing_to_fix, .st-no_leads, .st-reviewed, .st-report_only { border: 1px solid var(--muted); color: var(--muted); }
+.case-status-not_reproduced .status-word, .case-status-nothing_to_fix .status-word, .case-status-no_leads .status-word,
+.case-status-reviewed .status-word, .case-status-report_only .status-word { color: var(--muted); }
+.cell-not_reproduced, .cell-nothing_to_fix, .cell-no_leads, .cell-reviewed, .cell-report_only { color: var(--muted); box-shadow: inset 0 0 0 1px var(--muted); }
+.case-item-why, .stage-ending-why { color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+.case-ending-why { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.stage-ending { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.2rem; font-weight: 400; }
 @keyframes soft-pulse { 50% { opacity: 0.72; } }
 
 /* Status icons: colour only for status; the word lives in the header (screen readers read the label). */

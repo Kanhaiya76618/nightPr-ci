@@ -2,7 +2,8 @@ import { api, type CaseDetail, type CaseRow } from "../api.js";
 import { STAGE_NAMES } from "../guide/guideState.js";
 import { averageStageMs, caseFacts, stageDurations, type LogLine } from "../log-model.js";
 import { href } from "../route.js";
-import { formatDuration, titleCase } from "../stage-cell.js";
+import { formatDuration, isEndedWithoutFix, titleCase } from "../stage-cell.js";
+import { Status } from "../status.js";
 import { EmptyState, Skeleton } from "../ui/EmptyState.js";
 import { StageCellView } from "../ui/StageCell.js";
 import { errorText, useLoad } from "../ui/useLoad.js";
@@ -15,6 +16,20 @@ export interface StageRow {
   readonly title: string;
   readonly night: string;
   readonly stages: readonly { readonly stage: string; readonly status: string; readonly durationMs?: number }[];
+  readonly status?: string;
+  readonly endingWhy?: string;
+}
+
+/** A case that ended without a fix says so, and why. */
+function CaseEnding({ row }: { readonly row: StageRow }) {
+  if (row.status === undefined || !isEndedWithoutFix(row.status)) {
+    return null;
+  }
+  return (
+    <div className="stage-ending">
+      <Status status={row.status} />{row.endingWhy === undefined ? null : <span className="stage-ending-why">{row.endingWhy}</span>}
+    </div>
+  );
 }
 
 export function StageGrid({ ws, rows, averages }: { readonly ws: string; readonly rows: readonly StageRow[]; readonly averages: Readonly<Record<string, number>> }) {
@@ -35,7 +50,7 @@ export function StageGrid({ ws, rows, averages }: { readonly ws: string; readonl
         <tbody>
           {rows.map((r) => (
             <tr key={r.caseId}>
-              <th scope="row"><a href={href.case(ws, r.caseId)}>{r.title}</a><div className="muted num">#{r.caseId} · {r.night}</div></th>
+              <th scope="row"><a href={href.case(ws, r.caseId)}>{r.title}</a><div className="muted num">#{r.caseId} · {r.night}</div><CaseEnding row={r} /></th>
               {r.stages.map((s) => <StageCellView key={s.stage} stage={s.stage} status={s.status} {...(s.durationMs === undefined ? {} : { durationMs: s.durationMs })} />)}
             </tr>
           ))}
@@ -52,7 +67,8 @@ export function StageViewTab({ ws, cases, tick, lines }: { readonly ws: string; 
   const now = Date.now();
   const rows = (data ?? []).map((c: CaseDetail): StageRow => {
     const d = stageDurations(facts.get(c.caseId), now);
-    return { caseId: c.caseId, title: c.title, night: c.night, stages: c.stages.map((s) => ({ stage: s.stage, status: s.status, ...(d[s.stage] === undefined ? {} : { durationMs: d[s.stage] }) })) };
+    const stages = c.stages.map((s) => ({ stage: s.stage, status: s.status, ...(d[s.stage] === undefined ? {} : { durationMs: d[s.stage] }) }));
+    return { caseId: c.caseId, title: c.title, night: c.night, status: c.status, ...(c.endingWhy === undefined ? {} : { endingWhy: c.endingWhy }), stages };
   });
   return (
     <section aria-label="Stage View">

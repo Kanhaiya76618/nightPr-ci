@@ -1,4 +1,5 @@
-import { STAGE_NAMES } from "./guideState.js";
+import { STATUS_META, toStatus } from "../stage-cell.js";
+import { endsWithoutFix, STAGE_NAMES } from "./guideState.js";
 
 /**
  * Where Glim stands on the run timeline and what it does there (guide-character skill). Pure: the component
@@ -40,7 +41,9 @@ export function currentStageIndex(statuses: readonly string[]): number {
   return next < 0 ? STAGE_NAMES.length - 1 : next;
 }
 
-function actionOf(statuses: readonly string[], at: number): GlimAction {
+const allPassed = (statuses: readonly string[]): boolean => STAGE_NAMES.every((_, i) => PASSED.has(statuses[i] ?? "pending"));
+
+function actionOf(statuses: readonly string[], at: number, caseStatus?: string): GlimAction {
   const here = statuses[at];
   if (here === "failed") {
     return "sign";
@@ -48,14 +51,20 @@ function actionOf(statuses: readonly string[], at: number): GlimAction {
   if (here === "needs_person") {
     return "wave";
   }
-  const allPassed = STAGE_NAMES.every((_, i) => PASSED.has(statuses[i] ?? "pending"));
-  return allPassed ? "jump" : "stand";
+  if (!allPassed(statuses)) {
+    return "stand";
+  }
+  // Only a fixed case is cheered; one that fixed nothing just stands, one that waits for a person waves.
+  if (caseStatus === undefined || caseStatus === "done") {
+    return "jump";
+  }
+  return caseStatus === "needs_person" ? "wave" : "stand";
 }
 
-export function glimPose(statuses: readonly string[], previousAt: number | undefined, reducedMotion: boolean): GlimPose {
+export function glimPose(statuses: readonly string[], previousAt: number | undefined, reducedMotion: boolean, caseStatus?: string): GlimPose {
   const at = currentStageIndex(statuses);
   const from = reducedMotion || previousAt === undefined ? at : previousAt;
-  return { at, from, hop: from !== at, action: actionOf(statuses, at), motion: !reducedMotion };
+  return { at, from, hop: from !== at, action: actionOf(statuses, at, caseStatus), motion: !reducedMotion };
 }
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
@@ -77,7 +86,10 @@ export interface GlimBubble {
 }
 
 /** The bubble: what passed or stopped, in the stage's own words (from its narration), and what happens next. */
-export function glimBubble(stages: readonly { readonly stage: string; readonly status: string; readonly why: string }[]): GlimBubble {
+export function glimBubble(
+  stages: readonly { readonly stage: string; readonly status: string; readonly why: string }[],
+  ending?: { readonly status: string; readonly why?: string },
+): GlimBubble {
   const statuses = stages.map((s) => s.status);
   const at = currentStageIndex(statuses);
   const here = stages[at] ?? { stage: STAGE_NAMES[at] ?? "trigger", status: "pending", why: "" };
@@ -87,6 +99,10 @@ export function glimBubble(stages: readonly { readonly stage: string; readonly s
   }
   if (here.status === "needs_person") {
     return { stage: here.stage, text: `${name} needs you. See the Needs you link.` };
+  }
+  if (ending !== undefined && ending.status !== "done" && allPassed(statuses)) {
+    const label = STATUS_META[toStatus(ending.status)].label;
+    return { stage: here.stage, text: ending.why === undefined || ending.why === "" ? `${label}.` : `${label}: ${ending.why}` };
   }
   if (actionOf(statuses, at) === "jump") {
     return { stage: here.stage, text: "All seven stages are done." };
@@ -135,16 +151,22 @@ export function crewStateOf(input: {
 }): CrewState {
   let held: { caseId: string; stage?: string } | undefined;
   let lastPass: { stage: string; at: number } | undefined;
+  let noFix = false;
   for (const l of input.lines) {
     if (l.event === "case.leased" && l.caseId !== null) {
       held = { caseId: l.caseId };
       lastPass = undefined;
+      noFix = false;
     } else if (held !== undefined && l.caseId === held.caseId) {
       if (CASE_ENDS.has(l.event)) {
         held = undefined;
       } else if (l.event === "stage.started" && l.stage !== null) {
         held = { ...held, stage: l.stage };
-      } else if (l.event === "stage.finished" && l.detail === "done" && l.stage !== null) {
+      } else if (l.event === "case.meta" && endsWithoutFix(l.detail)) {
+        // A case that fixed nothing gets no thumbs-up for its stages.
+        noFix = true;
+        lastPass = undefined;
+      } else if (l.event === "stage.finished" && l.detail === "done" && l.stage !== null && !noFix) {
         lastPass = { stage: l.stage, at: Date.parse(l.ts) };
       }
     }

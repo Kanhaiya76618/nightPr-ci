@@ -1,9 +1,10 @@
+import { isEndedWithoutFix } from "./stage-cell.js";
 import { getToken } from "./token.js";
 
 const title = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
-/** A case that is not queued or running can restart: failed, waiting in Needs you, or finished. */
-export const canRestart = (status: string): boolean => status === "failed" || status === "needs_person" || status === "done";
+/** A case that is not queued or running can restart: failed, waiting in Needs you, or finished (with or without a fix). */
+export const canRestart = (status: string): boolean => status === "failed" || status === "needs_person" || status === "done" || isEndedWithoutFix(status);
 
 export const restartQuestion = (stage: string): string => `Restart this case from ${title(stage)}?`;
 

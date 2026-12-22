@@ -5,6 +5,7 @@ import type { LogLine } from "../log/night-log.js";
 import type { Paths } from "../paths.js";
 import { STAGES } from "../schemas/case.js";
 import { isStateEvent } from "../log/fenced-log.js";
+import { caseStatusOf, endingFromWhy } from "./case-ending.js";
 import { CASE_META_EVENT, NEEDS_YOU_MAX_CHARS, parseMeta, type CaseMeta } from "./case-meta.js";
 
 /** Most events one projector pass reads per file, so a huge log never blocks the scheduler. */
@@ -131,6 +132,9 @@ function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
         db.prepare(`INSERT INTO stages (workspace_id, case_id, stage, status, why) VALUES (?, ?, ?, 'running', ?)
           ON CONFLICT (workspace_id, case_id, stage) DO UPDATE SET why = excluded.why`).run(line.ws, line.caseId, line.stage, line.why ?? "");
       }
+      if (line.stage === "deliver") {
+        endingFromNarration(db, line);
+      }
       break;
     case "case.resumed":
       set("resumed = 1");
@@ -144,14 +148,15 @@ function applyCaseEvent(db: DatabaseSync, line: LogLine): void {
   }
 }
 
+type SetCase = (sql: string, ...values: (string | number | null)[]) => void;
+
 /** How a case ended: done, failed, or waiting for a person (with why). */
-function applyCaseEnd(db: DatabaseSync, line: LogLine, set: (sql: string) => void): void {
+function applyCaseEnd(db: DatabaseSync, line: LogLine, set: SetCase): void {
   if (line.event === "case.needs_person") {
     set("status = 'needs_person'");
     mergeMeta(db, line, { needsYou: line.detail.slice(0, NEEDS_YOU_MAX_CHARS) });
   } else if (line.event === "case.completed") {
-    set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
-      AND s.status = 'needs_person') THEN 'needs_person' ELSE 'done' END`);
+    completeCase(db, line, set);
   } else if (line.event === "case.failed") {
     set("status = 'failed'");
   } else if (line.event === "case.restarted") {
@@ -159,6 +164,43 @@ function applyCaseEnd(db: DatabaseSync, line: LogLine, set: (sql: string) => voi
     set("status = 'pending'");
   }
 }
+
+/**
+ * A finished case: its status comes from how it ended (recorded by Deliver), so a case that fixed nothing is never
+ * done; one that waits for a person gets that reason. Stages that never ran are skipped, not waiting.
+ */
+function completeCase(db: DatabaseSync, line: LogLine, set: SetCase): void {
+  const meta = metaOf(db, line);
+  const ended = meta?.ending === undefined ? "done" : caseStatusOf(meta.ending);
+  set(`status = CASE WHEN EXISTS (SELECT 1 FROM stages s WHERE s.workspace_id = cases.workspace_id AND s.case_id = cases.case_id
+    AND s.status = 'needs_person') THEN 'needs_person' ELSE ? END`, ended);
+  if (ended === "needs_person" && meta?.needsYou === undefined && meta?.endingWhy !== undefined) {
+    mergeMeta(db, line, { needsYou: meta.endingWhy });
+  }
+  for (const stage of STAGES) {
+    db.prepare(`INSERT INTO stages (workspace_id, case_id, stage, status) VALUES (?, ?, ?, 'skipped')
+      ON CONFLICT (workspace_id, case_id, stage) DO UPDATE SET status = 'skipped' WHERE stages.status = 'pending'`).run(line.ws, line.caseId, stage);
+  }
+}
+
+/**
+ * A night log written before Deliver recorded `ending`: the Courier's narrated reason (its own words for each outcome,
+ * never the case title) says how the case ended. A recorded ending always wins.
+ */
+function endingFromNarration(db: DatabaseSync, line: LogLine): void {
+  const why = line.why ?? "";
+  if (why !== "" && metaOf(db, line)?.ending === undefined) {
+    mergeMeta(db, line, { ending: endingFromWhy(why), endingWhy: why.slice(0, NEEDS_YOU_MAX_CHARS) });
+  }
+}
+
+function metaOf(db: DatabaseSync, line: LogLine): CaseMeta | undefined {
+  const row = db.prepare("SELECT meta FROM case_meta WHERE workspace_id = ? AND case_id = ?").get(line.ws, line.caseId) as { meta: string } | undefined;
+  return row === undefined ? undefined : parseMeta(row.meta);
+}
+
+/** What a restart forgets: why it waited for a person, and how it ended. */
+const RESTART_CLEARS: ReadonlySet<string> = new Set(["needsYou", "ending", "endingWhy"]);
 
 /** A restart: out of Needs you, and the chosen stage and every later one wait to run again. */
 function applyRestart(db: DatabaseSync, line: LogLine): void {
@@ -169,7 +211,7 @@ function applyRestart(db: DatabaseSync, line: LogLine): void {
   }
   const old = db.prepare("SELECT meta FROM case_meta WHERE workspace_id = ? AND case_id = ?").get(line.ws, line.caseId) as { meta: string } | undefined;
   if (old !== undefined) {
-    const rest = Object.fromEntries(Object.entries(parseMeta(old.meta) ?? {}).filter(([k]) => k !== "needsYou"));
+    const rest = Object.fromEntries(Object.entries(parseMeta(old.meta) ?? {}).filter(([k]) => !RESTART_CLEARS.has(k)));
     db.prepare("UPDATE case_meta SET meta = ? WHERE workspace_id = ? AND case_id = ?").run(JSON.stringify(rest), line.ws, line.caseId);
   }
 }

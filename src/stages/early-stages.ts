@@ -11,6 +11,7 @@ import { caseId as fingerprint, signatureFor } from "../store/fingerprint.js";
 import { describeSonarIssue, needsFailingTest, SonarIssueLookupSchema } from "../verify/sonar-issue.js";
 import type { CaseContext } from "./context.js";
 import { latestEpochId, runStageEpoch, type StageEpoch, type StageStep } from "./stage-epoch.js";
+import { recordEnding } from "./ending.js";
 import { narrate, output, requireScreened, sandboxTakeover, type StageArgs } from "./stage-util.js";
 
 export async function trigger(ctx: CaseContext): Promise<JsonObject> {
@@ -137,6 +138,10 @@ export async function reproduce(ctx: CaseContext, args: StageArgs): Promise<Json
   const excerpt = saveFailingOutput(ctx, epoch.epochId, runs);
   // A PR under review, or a repo hunt on a green branch, goes on to the Hunter when its tests pass; any other passing case is done.
   const hunting = (ctx.payload.kind === "pr_review" || ctx.payload.kind === "repo_hunt") && ctx.ports.hunt !== undefined;
+  if (c.outcome === "passed" && !hunting) {
+    // Recorded before this stage finishes, so nothing cheers a pass that fixed nothing.
+    recordEnding(ctx, "Reproducer", "reproduce", "not_reproduced", why);
+  }
   return output("reproduce", "done", why, epoch, {
     outcome: c.outcome,
     route: c.outcome === "passed" && !hunting ? "deliver" : "investigate",
@@ -179,6 +184,7 @@ async function readIssue(ctx: CaseContext): Promise<JsonObject> {
     const outcome = lookup.status === "closed" ? "sonar_closed" : "needs_proof";
     const why = lookup.status === "closed" ? `nothing to fix: ${lookup.reason}` : "SonarQube calls it a bug, and a bug needs a failing test before it is fixed";
     narrate(ctx, "reproduce", `Reproduce: ${lookup.status === "closed" ? "the SonarQube issue is closed" : "no proof yet"}`, why, "reproduce/sonar-issue");
+    recordEnding(ctx, "Reproducer", "reproduce", lookup.status === "closed" ? "nothing_to_fix" : "needs_proof", why);
     return output("reproduce", "done", why, epoch, { ...none, outcome });
   }
   const excerpt = describeSonarIssue(lookup.issue);
