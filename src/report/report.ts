@@ -54,13 +54,19 @@ function outcomeOf(lines: readonly LogLine[]): { outcome: CaseOutcome; why: stri
   return why.includes("stays a draft") || why.startsWith("fix parked") ? { outcome: "parked", why } : { outcome: "report_only", why };
 }
 
-/** One summary per case in the log, in first-seen order. */
-export function summarizeCases(lines: readonly LogLine[]): CaseSummary[] {
-  const ids = [...new Set(lines.map((l) => l.caseId).filter((id): id is string => id !== null))];
+/** Titles by case id, from every log given: a case worked on tonight may have been queued on an earlier night. */
+export function caseTitles(lines: readonly LogLine[]): ReadonlyMap<string, string> {
+  return new Map(lines.flatMap((l) => (l.event === "case.enqueued" && l.caseId !== null ? [[l.caseId, l.detail] as const] : [])));
+}
+
+/** One summary per case worked on, in first-seen order. A skipped repeat alert alone is not work on a case. */
+export function summarizeCases(lines: readonly LogLine[], titles: ReadonlyMap<string, string> = new Map()): CaseSummary[] {
+  const worked = lines.filter((l) => l.event !== "case.deduped");
+  const ids = [...new Set(worked.map((l) => l.caseId).filter((id): id is string => id !== null))];
   return ids.map((caseId) => {
     const mine = lines.filter((l) => l.caseId === caseId);
     const { outcome, why } = outcomeOf(mine);
-    const title = mine.find((l) => l.event === "case.enqueued")?.detail ?? caseId;
+    const title = mine.find((l) => l.event === "case.enqueued")?.detail ?? titles.get(caseId) ?? caseId;
     const bisect = mine.find((l) => l.event === "narrate" && l.what?.startsWith("Night Bisect: first bad commit") === true);
     const screen = mine.find((l) => l.event === "narrate" && l.stage === "screen");
     const pr = mine.map((l) => prNumberOf(l.what ?? "") ?? prNumberOf(l.why ?? "")).find((n) => n !== undefined);
@@ -74,7 +80,7 @@ export function summarizeCases(lines: readonly LogLine[]): CaseSummary[] {
       ...(pr === undefined ? {} : { prNumber: pr }),
       ...(bisect?.what === undefined ? {} : { culprit: bisect.what.split(" ").at(-1) ?? "" }),
       ...(screen !== undefined && screen.what !== "Screen verdict: clear" ? { securityWhy: `${screen.what ?? ""}: ${screen.why ?? ""}` } : {}),
-      resumes: mine.filter((l) => l.event === "case.resumed").map((l) => `${l.ts.slice(11, 16)} ${l.detail}`),
+      resumes: mine.filter((l) => l.event === "case.resumed").map((l) => `${l.ts.slice(11, 16)} UTC ${l.detail}`),
     };
   });
 }
@@ -84,37 +90,75 @@ export interface ReportInput {
   readonly night: string;
   readonly lines: readonly LogLine[];
   readonly budgetUsd: number;
-  /** Duplicate side effects counted for the night (0 expected). */
-  readonly duplicates: number;
+  /** Titles of cases queued on earlier nights. */
+  readonly titles?: ReadonlyMap<string, string>;
+  /** Duplicate side effects, only when something counted them (the plug-test does): never a number nobody checked. */
+  readonly duplicates?: number;
+  /** The GitHub `owner/repo` a case ran on, so its PR numbers link to the pull requests; unknown leaves them as text. */
+  readonly repoOf?: (caseId: string) => string | undefined;
+}
+
+const GITHUB = "https://github.com/";
+const PR_MENTION = /PR #(\d+)/g;
+
+/** Each case's GitHub repo: the repo its queue entry names, else the workspace's only repo. */
+export function repoLookup(
+  repos: readonly { readonly name: string; readonly github: string }[],
+  caseRepos: ReadonlyMap<string, string>,
+): (caseId: string) => string | undefined {
+  const only = repos.length === 1 ? repos[0]?.github : undefined;
+  return (caseId) => {
+    const name = caseRepos.get(caseId);
+    return name === undefined ? only : repos.find((r) => r.name === name)?.github;
+  };
+}
+
+/** Every `PR #N` as a markdown link to that pull request on GitHub, when the repo is known. */
+function linkPrs(text: string, repo: string | undefined): string {
+  return repo === undefined ? text : text.replace(PR_MENTION, (all, n: string) => `[${all}](${GITHUB}${repo}/pull/${n})`);
 }
 
 function section(title: string, items: readonly string[]): string[] {
-  return items.length === 0 ? [] : ["", title, ...items.map((i) => `  • ${i}`)];
+  return items.length === 0 ? [] : ["", `## ${title}`, ...items.map((i) => `- ${i}`)];
 }
 
 const pr = (c: CaseSummary): string => (c.prNumber === undefined ? "" : ` → PR #${c.prNumber}`);
 
+const NEEDS_YOU = "Needs you: ";
+
+/** Why a parked case waits, without the words its section heading and PR link already say. */
+function parkedWhy(why: string): string {
+  const at = why.lastIndexOf(NEEDS_YOU);
+  return at < 0 ? why : why.slice(at + NEEDS_YOU.length);
+}
+
+/** `Title: reason`, without a full stop before the colon. */
+const entry = (c: CaseSummary, why: string): string => `${c.title.endsWith(".") ? c.title.slice(0, -1) : c.title}: ${why}`;
+
 /** The report as Discord-flavoured markdown. A quiet night is one line, which is a good night. */
 export function buildReport(input: ReportInput): string {
-  const cases = summarizeCases(input.lines);
+  const cases = summarizeCases(input.lines, input.titles);
   const spend = input.lines.reduce((n, l) => n + l.costUsd, 0);
+  const money = spend > 0 ? `$${spend.toFixed(2)} of $${input.budgetUsd.toFixed(2)} budget` : "model spend not recorded";
   const resumes = cases.flatMap((c) => c.resumes);
   const header = [
-    `🌙 NightCrawler: night of ${input.night} · ${input.workspaceId}`,
-    `${cases.length} case(s) · $${spend.toFixed(2)} of $${input.budgetUsd.toFixed(2)} budget · ${resumes.length} resume(s)`,
+    `# 🌙 NightCrawler: night of ${input.night} · ${input.workspaceId}`,
+    `${cases.length} case(s) · ${money} · ${resumes.length} resume(s)`,
   ];
   if (cases.length === 0) {
     return [...header, "", "Nothing needed doing tonight."].join("\n");
   }
   const by = (o: CaseOutcome): CaseSummary[] => cases.filter((c) => c.outcome === o);
+  const each = (list: readonly CaseSummary[], text: (c: CaseSummary) => string): string[] =>
+    list.map((c) => linkPrs(text(c), input.repoOf?.(c.caseId)));
   return [
     ...header,
-    ...section("❌ What went wrong", [...by("failed"), ...by("unfinished")].map((c) => `${c.title} (${c.caseId}): ${c.why}`)),
-    ...section("🛡️ Security", by("quarantined").map((c) => `${c.caseId}: ${c.securityWhy ?? c.why}. Nothing from it ran.`)),
-    ...section("⚠️ Needs you", [...by("parked"), ...by("quarantined")].map((c) => `${c.title}: ${c.why}${pr(c)}`)),
+    ...section("❌ What went wrong", each([...by("failed"), ...by("unfinished")], (c) => `${c.title} (${c.caseId}): ${c.why}`)),
+    ...section("🛡️ Security", each(by("quarantined"), (c) => `${c.caseId}: ${c.securityWhy ?? c.why}. Nothing from it ran.`)),
+    ...section("⚠️ Needs you", each([...by("parked"), ...by("quarantined")], (c) => `${entry(c, parkedWhy(c.why))}${pr(c)}`)),
     ...section("✅ Fixed (guard · tests ×3 · Sonar check · SonarQube gate · eval · receipt)",
-      by("fixed").map((c) => `${c.title}${c.culprit === undefined ? "" : ` (bisect: first bad commit ${c.culprit})`}${pr(c)}`)),
-    ...section("ℹ️ Not reproduced or report-only", [...by("not_reproduced"), ...by("report_only")].map((c) => `${c.title}: ${c.why}`)),
-    ...section("🔁 Durability", [...resumes, `duplicates: ${input.duplicates}`]),
+      each(by("fixed"), (c) => `${c.title}${c.culprit === undefined ? "" : ` (bisect: first bad commit ${c.culprit})`}${pr(c)}`)),
+    ...section("ℹ️ Not reproduced or report-only", each([...by("not_reproduced"), ...by("report_only")], (c) => entry(c, c.why))),
+    ...section("🔁 Durability", [...resumes, ...(input.duplicates === undefined ? [] : [`duplicates: ${input.duplicates}`])]),
   ].join("\n");
 }

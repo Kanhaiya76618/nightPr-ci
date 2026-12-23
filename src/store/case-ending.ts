@@ -9,7 +9,8 @@ export const CASE_ENDINGS = [
 export type CaseEnding = (typeof CASE_ENDINGS)[number];
 
 /** Case statuses of a case that ended without a fix and needs nobody. */
-export type EndedStatus = "not_reproduced" | "nothing_to_fix" | "no_leads" | "reviewed" | "report_only";
+export const ENDED_STATUSES = ["not_reproduced", "nothing_to_fix", "no_leads", "reviewed", "report_only"] as const;
+export type EndedStatus = (typeof ENDED_STATUSES)[number];
 
 const STATUS: Readonly<Record<CaseEnding, "done" | "needs_person" | EndedStatus>> = {
   fixed: "done",

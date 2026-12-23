@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { LogLine } from "../src/log/night-log.js";
 import { Paths } from "../src/paths.js";
 import { deliverReport } from "../src/report/deliver.js";
-import { buildReport, summarizeCases } from "../src/report/report.js";
+import { buildReport, caseTitles, repoLookup, summarizeCases } from "../src/report/report.js";
 
 function line(caseId: string, over: Partial<LogLine>): LogLine {
   return {
@@ -46,6 +46,59 @@ describe("morning report", () => {
     expect(text).toContain("Owner tests fail (bisect: first bad commit c3d4e5f) → PR #3");
     expect(text).toContain("Nothing from it ran.");
     expect(text).toContain("duplicates: 0");
+  });
+
+  it("writes headings and bullets, and says each reason once", () => {
+    const text = buildReport({ workspaceId: "w", night: "n", budgetUsd: 8, lines: [
+      line("cccccccccccc", { event: "case.enqueued", detail: "Compare strings with equals()." }),
+      narrate("cccccccccccc", "deliver", "Case written", "PR #4 stays a draft (promotion: reject): Needs you: cloud_gate failed"),
+    ] });
+    expect(text).toContain("## ⚠️ Needs you\n- Compare strings with equals(): cloud_gate failed → PR #4");
+  });
+
+  it("leaves out a case that only had repeat alerts skipped", () => {
+    const text = buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: [...night, line("ffffffffffff", { event: "case.deduped" })], budgetUsd: 8 });
+    expect(text).toContain("5 case(s)");
+    expect(text).not.toContain("ffffffffffff");
+  });
+
+  it("names a case queued on an earlier night by its title", () => {
+    const titles = caseTitles([line("cccccccccccc", { event: "case.enqueued", detail: "Visit form fails" })]);
+    const text = buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: night, budgetUsd: 8, titles });
+    expect(text).toContain("Visit form fails: PR #4 stays a draft");
+  });
+
+  it("says model spend was not recorded instead of claiming $0.00", () => {
+    const free = night.map((l) => ({ ...l, costUsd: 0 }));
+    const text = buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: free, budgetUsd: 8 });
+    expect(text).toContain("5 case(s) · model spend not recorded · 1 resume(s)");
+  });
+
+  it("prints no duplicate count when nothing counted duplicates", () => {
+    expect(buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: night, budgetUsd: 8 })).not.toContain("duplicates");
+  });
+
+  it("links every PR number to that pull request on GitHub", () => {
+    const titles = caseTitles([line("cccccccccccc", { event: "case.enqueued", detail: "Review PR #12: Add pets page" })]);
+    const text = buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: night, budgetUsd: 8, titles, repoOf: () => "o/r" });
+    expect(text).toContain("Owner tests fail (bisect: first bad commit c3d4e5f) → [PR #3](https://github.com/o/r/pull/3)");
+    expect(text).toContain("Review [PR #12](https://github.com/o/r/pull/12): Add pets page: [PR #4](https://github.com/o/r/pull/4) stays a draft");
+    expect(text).not.toMatch(/(?<!\[)PR #\d/);
+  });
+
+  it("leaves PR numbers as text when the case's repo is not known", () => {
+    const text = buildReport({ workspaceId: "team-a", night: "2026-12-19", lines: night, budgetUsd: 8, repoOf: () => undefined });
+    expect(text).toContain("→ PR #3");
+    expect(text).not.toContain("https://");
+  });
+
+  it("finds a case's repo from its queue entry, or the workspace's only repo", () => {
+    const repos = [{ name: "web", github: "o/web" }, { name: "api", github: "o/api" }];
+    const lookup = repoLookup(repos, new Map([["aaaaaaaaaaaa", "api"], ["bbbbbbbbbbbb", "gone"]]));
+    expect(lookup("aaaaaaaaaaaa")).toBe("o/api");
+    expect(lookup("bbbbbbbbbbbb")).toBeUndefined();
+    expect(lookup("cccccccccccc")).toBeUndefined();
+    expect(repoLookup([{ name: "web", github: "o/web" }], new Map())("cccccccccccc")).toBe("o/web");
   });
 
   it("says so in one line when nothing happened", () => {

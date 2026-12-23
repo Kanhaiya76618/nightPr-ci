@@ -142,6 +142,18 @@ describe("api server", () => {
     expect(list.cases[0]).toMatchObject({ repo: "petclinic-night", attempt: 3 });
   });
 
+  it("lets a case that ended without a fix restart, as the page offers", async () => {
+    const paths = freshPaths();
+    seed(paths);
+    const db = openReadModel(paths);
+    applyLine(db, line("team-a", "dddddddddddd", { event: "case.meta", detail: JSON.stringify({ ending: "not_reproduced", endingWhy: "could not reproduce: all test runs passed" }) }));
+    applyLine(db, line("team-a", "dddddddddddd", { event: "case.completed" }));
+    db.close();
+    app = buildApi(paths, auth);
+    const res = await app.inject({ method: "POST", url: "/api/ws/team-a/cases/dddddddddddd/restart", headers: { authorization: "Bearer tok-a" }, payload: { stage: "reproduce" } });
+    expect(res.statusCode).toBe(202);
+  });
+
   it("serves the case's failing test output as text, for that workspace's case only", async () => {
     const paths = freshPaths();
     seed(paths);

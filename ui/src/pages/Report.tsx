@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { api, isNotFound, type CaseRow } from "../api.js";
 import { href } from "../route.js";
 import { EmptyState, Skeleton } from "../ui/EmptyState.js";
+import { plainText } from "../plain-text.js";
 import { errorText, useLoad } from "../ui/useLoad.js";
 
 /** `[text](https://...)` links, http(s) only; everything else stays text. */
@@ -32,7 +33,7 @@ export function ReportMarkdown({ markdown }: { readonly markdown: string }) {
           return <h2 key={i}>{inline(line.slice(2))}</h2>;
         }
         if (line.startsWith("- ") || line.startsWith("* ")) {
-          return <p key={i} className="report-item"><span aria-hidden="true">• </span>{inline(line.slice(2))}</p>;
+          return <p key={i} className="report-item" title={line.slice(2)}>{inline(plainText(line.slice(2)))}</p>;
         }
         return line === "" ? <Fragment key={i} /> : <p key={i}>{inline(line)}</p>;
       })}

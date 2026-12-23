@@ -13,6 +13,7 @@ import { RESTART_RULE } from "../control/restart.js";
 import { CaseIdSchema, STAGES } from "../schemas/case.js";
 import { packageRoot, type Paths } from "../paths.js";
 import { IdSchema } from "../schemas/config.js";
+import { ENDED_STATUSES } from "../store/case-ending.js";
 import { eventsAfter, getCase, listCases, MAX_PAGE, openReadModel } from "../store/read-model.js";
 import { outputRoute, witnessRoutes, type CaseOf } from "./witness-routes.js";
 
@@ -183,7 +184,7 @@ function controlRoutes(app: FastifyInstance, paths: Paths, auth: ApiAuth, model:
 }
 
 const RestartBodySchema = z.strictObject({ stage: z.enum(STAGES) });
-const RESTARTABLE = new Set(["failed", "needs_person", "done"]);
+const RESTARTABLE: ReadonlySet<string> = new Set(["failed", "needs_person", "done", ...ENDED_STATUSES]);
 
 /**
  * Restart a failed, Needs-you or finished case from a stage (never a queued or running one): writes the existing `restart-from` control request, which the

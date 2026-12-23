@@ -10,7 +10,7 @@ Built for the Night Shift hackathon (WeMakeDevs, with Sonar and Future AGI).
 
 ## What it has done for real
 
-All on [spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclinic-night), on 2026-12-22:
+All on [spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclinic-night), on 2026-12-22 and 23:
 
 | Pull request | What happened | Ending |
 |---|---|---|
@@ -18,9 +18,14 @@ All on [spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclini
 | [PR 2](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/2) | Open SonarQube issue `java:S4684` in `OwnerController` | Draft, waiting for a person |
 | [PR 3](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/3) | Same rule in `VisitController`. The crew sent the first try back because its new test is skipped in some build types; Tirion rewrote it | Draft, waiting for a person |
 | [PR 4](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/4) | Same rule in `PetController`. The crew was killed with `kill -9` during Verify and resumed | Draft, waiting for a person |
+| [PR 5](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/5) | The bug hunt proved a wrong string comparison in `PetController` with a failing test, then fixed it | The SonarQube gate failed first (new code only 66.7% covered). On 23 December Tirion tried again, every gate passed, and it was merged into `night-integration` |
+| [PR 6](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/6) | The bug hunt's second case, in `OwnerController` | Draft: the eval rejected it (70 changed lines, and its new test is skipped in some build types) |
 
 PRs 2 to 4 passed their tests, the browser check and the SonarQube Cloud gate. They still wait, because the local
 SonarQube analyzer doesn't report that rule, so the crew could not prove the issue was gone. It says so and stops.
+
+**Left alone overnight:** 14 hours 22 minutes on a laptop, from 19:04 to 09:26. It survived 3 network failures and
+skipped 2,236 repeat alerts. The log and the morning report are in [`docs/overnight`](docs/overnight/README.md).
 
 ## How it works
 
@@ -124,6 +129,7 @@ npm run typecheck
   effects to a local file, never to GitHub. The kill, queue, checkpoints and journal in `plug-test` are real.
 - In PR 1 the browser check passed before the fix too. It shows the app still works; the new test proves the fix.
 - Night Bisect works on the recorded case but doesn't run on live cases yet.
+- Live runs don't record model spend yet, and the budgets in `nightcrawler.yml` are not enforced.
 
 ## Tools used
 

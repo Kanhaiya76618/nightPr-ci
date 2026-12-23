@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { SqliteOmegaDurableTaskJournalStore } from "@future-agi/omega-core";
 import { nightOf, type LogLine } from "./log/night-log.js";
 import { deliverReport } from "./report/deliver.js";
-import { buildReport } from "./report/report.js";
+import { buildReport, caseTitles, repoLookup } from "./report/report.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -181,6 +181,29 @@ function runNow(ws: string | undefined, repo: string | undefined, flags: Flags):
   say(`queued run-now for ${ws}/${repo}; the scheduler picks it up when the crew is running`);
 }
 
+/** One night's log lines; none if the file isn't there. */
+function readRunLog(file: string): LogLine[] {
+  return existsSync(file)
+    ? readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as LogLine)
+    : [];
+}
+
+/** The repo name each of a workspace's queued cases ran on (case payloads), so the report can link its PRs. */
+function caseRepos(paths: Paths, config: Config, ws: string): ReadonlyMap<string, string> {
+  if (!existsSync(paths.queue)) {
+    return new Map();
+  }
+  const queue = new CaseQueue({ workspaces: config.workspaces, databasePath: paths.queue });
+  try {
+    return new Map(queue.list().filter((i) => i.tenantId === ws).flatMap((i) => {
+      const p = i.payload as { caseId?: unknown; repo?: unknown };
+      return typeof p.caseId === "string" && typeof p.repo === "string" ? [[p.caseId, p.repo] as const] : [];
+    }));
+  } finally {
+    queue.close();
+  }
+}
+
 /** Build the morning report for a workspace's night from its log and write it to reports/<ws>/<night>.md. */
 async function report(ws: string | undefined, nightArg: string | undefined, flags: Flags): Promise<void> {
   const { paths, config } = context(flags);
@@ -190,10 +213,11 @@ async function report(ws: string | undefined, nightArg: string | undefined, flag
   }
   const night = nightArg ?? nightOf(new Date());
   const file = paths.runLog(ws, night);
-  const lines = existsSync(file)
-    ? readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as LogLine)
-    : [];
-  const markdown = buildReport({ workspaceId: ws, night, lines, budgetUsd: workspace.budgets?.perNight.usd ?? 0, duplicates: 0 });
+  const logDir = path.dirname(file);
+  const nights = existsSync(logDir) ? readdirSync(logDir).filter((f) => f.endsWith(".jsonl") && f <= path.basename(file)) : [];
+  const titles = caseTitles(nights.flatMap((f) => readRunLog(path.join(logDir, f))));
+  const repoOf = repoLookup(workspace.repos, caseRepos(paths, config, ws));
+  const markdown = buildReport({ workspaceId: ws, night, lines: readRunLog(file), budgetUsd: workspace.budgets?.perNight.usd ?? 0, titles, repoOf });
   const journal = await SqliteOmegaDurableTaskJournalStore.open(paths.journal);
   try {
     const out = await deliverReport({ paths, journal, workspaceId: ws, night, markdown });
