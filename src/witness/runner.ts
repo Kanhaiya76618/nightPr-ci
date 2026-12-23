@@ -29,7 +29,7 @@ export interface JourneyPage {
   title(): Promise<string>;
   locator(selector: string): JourneyLocator;
   getByRole(role: string, options: { name: string }): JourneyLocator;
-  screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
+  screenshot(options: { path: string; fullPage?: boolean; type?: "jpeg"; quality?: number }): Promise<unknown>;
 }
 
 interface ScreencastFrame {
@@ -106,9 +106,13 @@ export interface RecordInput {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The journaled steps over one page. A failed step is journaled `fail` and thrown, so the journey fails. */
-export function journeySteps(page: JourneyPage, baseUrl: string, journal: WitnessJournalWriter | undefined): JourneySteps {
+/**
+ * The journaled steps over one page. A failed step is journaled `fail` and thrown, so the journey fails. `snap` saves a
+ * picture after each step, before it is journaled: the screencast's frame limit can miss the page a fast step ends on.
+ */
+export function journeySteps(page: JourneyPage, baseUrl: string, journal: WitnessJournalWriter | undefined, snap: () => Promise<void>): JourneySteps {
   const record = async (a: Omit<WitnessActionInput, "ts" | "url" | "title">): Promise<void> => {
+    await snap();
     const title = await page.title().catch(() => undefined);
     journal?.action({ ts: Date.now(), url: page.url(), ...(title === undefined || title === "" ? {} : { title }), ...a });
   };
@@ -150,6 +154,46 @@ export function journeySteps(page: JourneyPage, baseUrl: string, journal: Witnes
   };
 }
 
+interface FrameSaver {
+  /** Keep one screencast frame (base64 JPEG). */
+  readonly screencast: (ts: number, data: string) => void;
+  /** Take a picture of the page now. */
+  readonly snap: () => Promise<void>;
+  readonly count: () => number;
+}
+
+/** Writes a journey's frames into the evidence folder and journals each one. */
+function frameSaver(input: RecordInput, page: JourneyPage): FrameSaver {
+  const dir = `frames/${input.label}/${input.journeyName}`;
+  let frames = 0;
+  const fileAt = (ts: number): string => {
+    mkdirSync(path.join(input.evidenceDir, dir), { recursive: true });
+    return `${dir}/${ts}.jpg`;
+  };
+  const saved = (file: string, ts: number): void => {
+    frames++;
+    input.journal?.frame(file, ts);
+    input.onFrame(file, ts);
+  };
+  return {
+    count: () => frames,
+    screencast: (ts, data) => {
+      const file = fileAt(ts);
+      writeFileSync(path.join(input.evidenceDir, file), Buffer.from(data, "base64"));
+      saved(file, ts);
+    },
+    snap: async () => {
+      const ts = Date.now();
+      const file = fileAt(ts);
+      await page.screenshot({ path: path.join(input.evidenceDir, file), type: "jpeg", quality: WITNESS_FRAME_QUALITY }).then(
+        () => saved(file, ts),
+        // A missing picture is a gap in the replay, not a fault in the app: say so, and let the journey go on.
+        (e: unknown) => void process.stderr.write(`step picture failed: ${message(e)}\n`),
+      );
+    },
+  };
+}
+
 export async function recordJourney(input: RecordInput): Promise<RecordResult> {
   const rel = (suffix: string): string => `${input.label}/${input.journeyName}${suffix}`;
   mkdirSync(path.join(input.evidenceDir, input.label), { recursive: true });
@@ -159,20 +203,13 @@ export async function recordJourney(input: RecordInput): Promise<RecordResult> {
   input.journal?.start(WITNESS_VIEWPORT);
   const cdp = await context.newCDPSession(page);
   const keep = frameThrottle(WITNESS_MAX_FPS);
-  const frameDir = path.join(input.evidenceDir, "frames", input.label, input.journeyName);
-  let frames = 0;
+  const shots = frameSaver(input, page);
   cdp.on("Page.screencastFrame", (f) => {
     void cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => undefined);
     const ts = Math.round((f.metadata?.timestamp ?? Date.now() / 1_000) * 1_000);
-    if (!keep(ts)) {
-      return;
+    if (keep(ts)) {
+      shots.screencast(ts, f.data);
     }
-    const file = `frames/${input.label}/${input.journeyName}/${ts}.jpg`;
-    mkdirSync(frameDir, { recursive: true });
-    writeFileSync(path.join(input.evidenceDir, file), Buffer.from(f.data, "base64"));
-    frames++;
-    input.journal?.frame(file, ts);
-    input.onFrame(file, ts);
   });
   // The screencast starts before tracing (docs/research.md §7.2).
   await cdp.send("Page.startScreencast", {
@@ -182,7 +219,7 @@ export async function recordJourney(input: RecordInput): Promise<RecordResult> {
   await context.tracing.start({ screenshots: true, snapshots: true });
   let thrown: string | undefined;
   try {
-    await input.journey(page, { baseUrl: input.baseUrl, w: journeySteps(page, input.baseUrl, input.journal) });
+    await input.journey(page, { baseUrl: input.baseUrl, w: journeySteps(page, input.baseUrl, input.journal, shots.snap) });
   } catch (error) {
     thrown = message(error);
   }
@@ -194,7 +231,7 @@ export async function recordJourney(input: RecordInput): Promise<RecordResult> {
   const error = thrown ?? problems[0];
   return {
     journey: input.journeyName, label: input.label, passed: error === undefined, ...(error === undefined ? {} : { error }),
-    screenshot: rel(".png"), trace: rel("-trace.zip"), frames,
+    screenshot: rel(".png"), trace: rel("-trace.zip"), frames: shots.count(),
   };
 }
 

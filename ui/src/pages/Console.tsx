@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { LogLine } from "../log-model.js";
+import { plainText } from "../plain-text.js";
 import { href } from "../route.js";
 import { EmptyState } from "../ui/EmptyState.js";
 
@@ -31,7 +32,7 @@ export function LiveConsole({ ws, workspaces, lines, connected }: { readonly ws:
       {shown.length === 0
         ? <EmptyState text={`No log lines from ${ws} since this page opened.`} action={{ href: href.home(ws), label: "Open the newest case" }} />
         : (
-          <table className="grid console-table">
+          <div className="scroll-x"><table className="grid console-table">
             <thead><tr><th scope="col">Time</th><th scope="col">Agent</th><th scope="col">Case</th><th scope="col">Stage / step</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead>
             <tbody>
               {shown.map((l, i) => (
@@ -41,11 +42,11 @@ export function LiveConsole({ ws, workspaces, lines, connected }: { readonly ws:
                   <td>{l.caseId === null ? "" : <a href={href.case(l.ws, l.caseId)}>#{l.caseId}</a>}</td>
                   <td>{[l.stage, l.step].filter((s) => s !== null && s !== "").join(" / ")}</td>
                   <td><code>{l.event}</code></td>
-                  <td className="detail">{l.what ?? l.detail}</td>
+                  <td className="detail" title={l.what ?? l.detail}>{plainText(l.what ?? l.detail)}</td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
     </section>
   );

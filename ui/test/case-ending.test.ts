@@ -42,7 +42,7 @@ describe("the case card", () => {
     const html = renderToStaticMarkup(createElement(CaseCards, { ws: "ws", cases: [row("not_reproduced", { ending: "not_reproduced", endingWhy: WHY })] }));
     expect(html).toContain('class="st-icon st-not_reproduced"');
     expect(html).toContain('aria-label="Not reproduced"');
-    expect(html).toContain(`<span class="case-item-why">${WHY}</span>`);
+    expect(html).toContain(`<span class="case-item-why" title="${WHY}">${WHY}</span>`);
     expect(html).not.toContain("Passed");
   });
 

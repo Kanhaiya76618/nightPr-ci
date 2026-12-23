@@ -5,8 +5,9 @@ import { GlimDesk } from "../guide/GlimDesk.js";
 import { GlimContext } from "../guide/glim-context.js";
 import { currentStageIndex } from "../guide/glim-pose.js";
 import { caseFacts, stageDurations, type LogLine } from "../log-model.js";
+import { plainText } from "../plain-text.js";
 import { href } from "../route.js";
-import { STATUS_META, formatDuration, isEndedWithoutFix, titleCase, toStatus } from "../stage-cell.js";
+import { STATUS_META, formatDuration, isEndedWithoutFix, settledStages, titleCase, toStatus } from "../stage-cell.js";
 import { WitnessBrowser } from "../witness/WitnessBrowser.js";
 import {
   activeTime, caseTitle, defaultSelection, failureSummary, firstErrorLine, resumeRow, stageSteps, stepLogLines, statusWord,
@@ -181,7 +182,7 @@ export function CaseScreen(p: CaseScreenProps) {
   const { hidden, desk } = useContext(GlimContext);
   const facts = caseFacts(p.lines.filter((l) => l.caseId === c.caseId)).get(c.caseId);
   const durations = stageDurations(facts, p.now);
-  const stages = c.stages.map((s) => ({ ...s, ...(durations[s.stage] === undefined ? {} : { durationMs: durations[s.stage] }) }));
+  const stages = settledStages(c.stages, c.status).map((s) => ({ ...s, ...(durations[s.stage] === undefined ? {} : { durationMs: durations[s.stage] }) }));
   const steps = (stage: string): readonly Step[] => stageSteps(p.lines, c.caseId, stage, c.stages.find((s) => s.stage === stage)?.status ?? "pending", p.now);
   const asked = p.selection.stage;
   let selected: { stage: string; step?: string } = defaultSelection(stages, steps);
@@ -205,8 +206,8 @@ export function CaseScreen(p: CaseScreenProps) {
       <header className="case-header">
         <div className="case-heading">
           <p className={`case-status case-status-${toStatus(status)}`}><StatusIcon status={status} /> <span className="status-word">{statusWord(status)}</span></p>
-          {c.endingWhy !== undefined && isEndedWithoutFix(status) ? <p className="case-ending-why">{c.endingWhy}</p> : null}
-          <h1 className="case-title">{caseTitle(c, summary)}</h1>
+          {c.endingWhy !== undefined && isEndedWithoutFix(status) ? <p className="case-ending-why" title={c.endingWhy}>{plainText(c.endingWhy)}</p> : null}
+          <h1 className="case-title" title={c.title}>{plainText(caseTitle(c, summary))}</h1>
           <MetaLine c={c} lines={p.lines} now={p.now} />
         </div>
         <Actions ws={ws} c={c} />
@@ -218,7 +219,7 @@ export function CaseScreen(p: CaseScreenProps) {
           {hidden || desk === undefined ? null : <section className="desk-box" aria-label="Glim's desk"><h2 className="col-title">Glim's desk</h2><GlimDesk size="small" /></section>}
         </div>
         <div className="case-right">
-          {stage === undefined || stage.why === "" ? null : <p className="stage-why"><strong>{titleCase(stage.stage)}</strong> {stage.why}</p>}
+          {stage === undefined || stage.why === "" ? null : <p className="stage-why" title={stage.why}><strong>{titleCase(stage.stage)}</strong> {plainText(stage.why)}</p>}
           {testFailed ? <FailureCard summary={summary} output={p.output ?? ""} lineHref={lineHref} /> : null}
           {logLines.length === 0 ? null : (
             <LogView lines={logLines} fileName={`${c.caseId}-${selected.stage}${selected.step === undefined ? "" : `-${selected.step}`}.log`} lineHref={lineHref}

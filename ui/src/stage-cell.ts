@@ -35,6 +35,14 @@ export function toStatus(status: string): StageStatus {
   return Object.hasOwn(STATUS_META, status) ? (status as StageStatus) : "pending";
 }
 
+/** Case statuses after which no stage starts again by itself. */
+const isOver = (status: string): boolean => status === "done" || status === "failed" || isEndedWithoutFix(status);
+
+/** The stages of a case as the page shows them: once the case is over, a stage that never ran was skipped, not waiting. */
+export function settledStages<T extends { readonly status: string }>(stages: readonly T[], caseStatus: string): readonly T[] {
+  return isOver(caseStatus) ? stages.map((s) => (toStatus(s.status) === "pending" ? { ...s, status: "skipped" } : s)) : stages;
+}
+
 export const titleCase = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 
 /** `450ms`, `9.5s`, `12s`, `1m 05s`, `1h 02m`; `—` when unknown. */

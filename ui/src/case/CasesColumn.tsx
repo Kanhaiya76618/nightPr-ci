@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CaseRow } from "../api.js";
 import { caseGroup, repoWatch, type CaseGroup, type LogLine } from "../log-model.js";
+import { plainText } from "../plain-text.js";
 import { href } from "../route.js";
 import { isEndedWithoutFix } from "../stage-cell.js";
 import { StatusIcon } from "./CaseScreen.js";
@@ -23,8 +24,8 @@ export function CaseCards({ ws, cases, selected }: { readonly ws: string; readon
       {cases.map((c) => (
         <li key={c.caseId}>
           <a className="case-item" href={href.case(ws, c.caseId)} aria-current={c.caseId === selected ? "page" : undefined}>
-            <span className="case-item-title"><StatusIcon status={c.status} /> {c.title}</span>
-            {c.endingWhy !== undefined && isEndedWithoutFix(c.status) ? <span className="case-item-why">{c.endingWhy}</span> : null}
+            <span className="case-item-title" title={c.title}><StatusIcon status={c.status} /> {plainText(c.title)}</span>
+            {c.endingWhy !== undefined && isEndedWithoutFix(c.status) ? <span className="case-item-why" title={c.endingWhy}>{plainText(c.endingWhy)}</span> : null}
             <time className="muted num" dateTime={c.updatedAt}>{c.night} {time(c.updatedAt)}</time>
           </a>
         </li>
@@ -64,8 +65,8 @@ export function NeedsYou({ ws, cases }: { readonly ws: string; readonly cases: r
         <ul className="needs-list">
           {needs.map((c) => (
             <li key={c.caseId}>
-              <a href={href.case(ws, c.caseId)}>{c.title}</a>
-              {c.needsYou === undefined ? null : <p className="needs-why">{c.needsYou}</p>}
+              <a className="row-link" href={href.case(ws, c.caseId)} title={c.title}>{plainText(c.title)}</a>
+              {c.needsYou === undefined ? null : <p className="needs-why" title={c.needsYou}>{plainText(c.needsYou)}</p>}
             </li>
           ))}
         </ul>

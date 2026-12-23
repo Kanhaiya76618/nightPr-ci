@@ -65,13 +65,17 @@ describe("the separator", () => {
 });
 
 describe("Needs you", () => {
-  it("keeps the whole reason, however long, in the markup (CSS wraps it, nothing cuts it)", () => {
+  it("keeps the whole reason, with file names for long paths and the full text in the tooltip", () => {
     const path = "src/main/java/org/springframework/samples/petclinic/owner/OwnerControllerWithAVeryLongName.java";
     const html = renderToStaticMarkup(createElement(NeedsYou, { ws: "ws", cases: [{
       caseId: "0420a10596f5", title: `Fix ${path}`, night: "2026-12-21", status: "needs_person", stage: null, prNumber: null,
       resumed: false, updatedAt: "2026-12-21T22:00:00Z", needsYou: `the tests could not run: ${path}`,
     }] }));
-    expect(html).toContain(`>Fix ${path}</a>`);
-    expect(html).toContain(`the tests could not run: ${path}`);
+    const file = "OwnerControllerWithAVeryLongName.java";
+    expect(html).toContain(`>Fix ${file}</a>`);
+    expect(html).toContain(`>the tests could not run: ${file}</p>`);
+    // The full paths stay one hover away.
+    expect(html).toContain(`title="Fix ${path}"`);
+    expect(html).toContain(`title="the tests could not run: ${path}"`);
   });
 });

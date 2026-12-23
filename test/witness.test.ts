@@ -160,6 +160,27 @@ describe("recording a journey (runs inside the Playwright container)", () => {
     expect(thrown.calls).toContain("tracing.stop j-trace.zip");
   });
 
+  it("saves a picture after every journaled step, so a fast page change is never missing from the replay", async () => {
+    const { browser } = fakeBrowser({ frames: 0 });
+    const dir = evidence();
+    const file = path.join(dir, "witness.jsonl");
+    const journal = new WitnessJournalWriter(file, dir, { workspaceId: WS, caseId: CASE, label: "after", journey: "find-owner" });
+    const seen: string[] = [];
+    const result = await recordJourney({
+      browser, journeyName: "find-owner", label: "after", evidenceDir: dir, baseUrl: "http://app:8080", journal, onFrame: (f) => seen.push(f),
+      journey: async (_page, { w }) => {
+        await w.goto("/owners/find");
+        await w.click({ role: "button", name: "Find Owner" });
+        await w.expectText({ role: "table", name: "Pets" }, "a dog", "a dog is shown");
+      },
+    });
+    const kinds = readFileSync(file, "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { kind: string }).kind);
+    expect(kinds).toEqual(["run", "frame", "action", "frame", "action", "frame", "action"]);
+    expect(seen).toHaveLength(3);
+    expect(result).toMatchObject({ passed: false, frames: 3 });
+    expect(existsSync(path.join(dir, seen[2]!))).toBe(true);
+  });
+
   it("journals each step with a role + name target, its place on the page, and a masked secret", async () => {
     const { browser } = fakeBrowser();
     const dir = evidence();
