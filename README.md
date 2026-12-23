@@ -1,16 +1,36 @@
 # NightCrawler
 
-[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Kanhaiya76618_nightPr-ci&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Kanhaiya76618_nightPr-ci)
+**An overnight CI crew that fixes your build while you sleep, and is honest about what it couldn't fix.**
 
-An overnight CI crew of [Omega](https://github.com/future-agi/omega) agents. While you sleep it watches your repos,
-reproduces what broke, fixes what it safely can with **Tirion**, proves each fix with tests, a real browser and
-**SonarQube**, and leaves an honest morning report. If you kill it halfway, it carries on without doing anything twice.
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Kanhaiya76618_nightPr-ci&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Kanhaiya76618_nightPr-ci)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+[![Watch the NightCrawler demo on YouTube](docs/images/demo.jpg)](https://youtu.be/QRA2D30Dh7o)
+
+**[Watch the demo (2:50)](https://youtu.be/QRA2D30Dh7o)** · [Read the article](https://dev.to/kanha_9650/i-built-an-ai-crew-that-fixes-your-build-while-you-sleep-15bh) · [Real pull requests](https://github.com/Kanhaiya76618/spring-petclinic-night/pulls?q=is%3Apr) · [Overnight log](docs/overnight/README.md)
+
+It's 2 AM and a small change just broke the build. Everyone is asleep, and by 9 the whole team is stuck.
+NightCrawler is a crew of [Omega](https://github.com/future-agi/omega) agents that takes the night shift: it reproduces
+what broke, lets **Tirion** write the fix, and proves it with tests, a real browser and **SonarQube**. If you kill it
+halfway, it carries on without doing anything twice.
 
 Built for the Night Shift hackathon (WeMakeDevs, with Sonar and Future AGI).
+
+## For judges: check it yourself
+
+| What to check | Where |
+|---|---|
+| It survives a kill with no duplicates | `npm ci && npm run plug-test` ([no keys, no Docker](#try-it-no-keys-no-docker)) |
+| It fixes real code | [Two merged and four waiting pull requests](#what-it-has-done-for-real) |
+| It runs unattended | [14 h 22 min overnight log](docs/overnight/README.md) |
+| Its own code passes SonarQube | [SonarQube Cloud](https://sonarcloud.io/summary/overall?id=Kanhaiya76618_nightPr-ci) |
+| What is planted, and what doesn't work yet | [Seeded breaks](#seeded-breaks) and [honesty notes](#honesty-notes) |
 
 ## What it has done for real
 
 All on [spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclinic-night), on 2026-12-22 and 23:
+
+![Tirion's fix on the left, the case moving through its stages in NightCrawler on the right](docs/images/live-fix.jpg)
 
 | Pull request | What happened | Ending |
 |---|---|---|
@@ -18,7 +38,7 @@ All on [spring-petclinic-night](https://github.com/Kanhaiya76618/spring-petclini
 | [PR 2](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/2) | Open SonarQube issue `java:S4684` in `OwnerController` | Draft, waiting for a person |
 | [PR 3](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/3) | Same rule in `VisitController`. The crew sent the first try back because its new test is skipped in some build types; Tirion rewrote it | Draft, waiting for a person |
 | [PR 4](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/4) | Same rule in `PetController`. The crew was killed with `kill -9` during Verify and resumed | Draft, waiting for a person |
-| [PR 5](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/5) | The bug hunt proved a wrong string comparison in `PetController` with a failing test, then fixed it | The SonarQube gate failed first (new code only 66.7% covered). On 23 December Tirion tried again, every gate passed, and it was merged into `night-integration` |
+| [PR 5](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/5) | The bug hunt proved a wrong string comparison in `PetController` with a failing test, then fixed it | The SonarQube gate failed first (new code only 66.7% covered). On 23 December we restarted it by hand, Tirion wrote a new version, every gate passed, and the crew merged it into `night-integration` |
 | [PR 6](https://github.com/Kanhaiya76618/spring-petclinic-night/pull/6) | The bug hunt's second case, in `OwnerController` | Draft: the eval rejected it (70 changed lines, and its new test is skipped in some build types) |
 
 PRs 2 to 4 passed their tests, the browser check and the SonarQube Cloud gate. They still wait, because the local
@@ -26,6 +46,8 @@ SonarQube analyzer doesn't report that rule, so the crew could not prove the iss
 
 **Left alone overnight:** 14 hours 22 minutes on a laptop, from 19:04 to 09:26. It survived 3 network failures and
 skipped 2,236 repeat alerts. The log and the morning report are in [`docs/overnight`](docs/overnight/README.md).
+
+![The morning report: what was fixed and what needs a person](docs/images/morning-report.jpg)
 
 ## How it works
 
@@ -95,6 +117,8 @@ pkill -9 -f "dist/index.js (start|child)"
 node dist/index.js start --live
 ```
 
+![The crew resuming after a real kill on 2026-12-23, with 5 stages and 70 steps skipped](docs/images/resume.jpg)
+
 How it avoids duplicates: [`docs/pull-the-plug.md`](docs/pull-the-plug.md).
 
 ## Run it on your own repos
@@ -129,6 +153,7 @@ npm run typecheck
   effects to a local file, never to GitHub. The kill, queue, checkpoints and journal in `plug-test` are real.
 - In PR 1 the browser check passed before the fix too. It shows the app still works; the new test proves the fix.
 - Night Bisect works on the recorded case but doesn't run on live cases yet.
+- Restarting a case that already has a pull request can fail at the push, because the crew never force-pushes.
 - Live runs don't record model spend yet, and the budgets in `nightcrawler.yml` are not enforced.
 
 ## Tools used
@@ -136,7 +161,8 @@ npm run typecheck
 - **Tirion** (Sonar): the main coding tool for this repo, and the crew's Fixer.
 - **Omega** (Future AGI): `@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`.
 - **SonarQube Cloud** and the SonarQube MCP Server: quality gates here and on the target.
-- Other tools used: **Claude Code** (planning, docs, reviews and small fixes).
+- Other tools used: **Claude Code** (planning, docs, reviews, small fixes and the demo video, made with Remotion) and
+  **ElevenLabs** (the voice in the video).
 
 ## Seeded breaks
 
