@@ -7,7 +7,7 @@
 
 [![Watch the NightCrawler demo on YouTube](docs/images/demo.jpg)](https://youtu.be/QRA2D30Dh7o)
 
-**[Watch the demo (2:50)](https://youtu.be/QRA2D30Dh7o)** · [Read the article](https://dev.to/kanha_9650/i-built-an-ai-crew-that-fixes-your-build-while-you-sleep-15bh) · [Real pull requests](https://github.com/Kanhaiya76618/spring-petclinic-night/pulls?q=is%3Apr) · [Overnight log](docs/overnight/README.md)
+**[Watch the demo (2:50)](https://youtu.be/QRA2D30Dh7o)** · [Read the article](https://dev.to/kanha_9650/i-built-an-ai-crew-that-fixes-your-build-while-you-sleep-15bh) · [Real pull requests](https://github.com/Kanhaiya76618/spring-petclinic-night/pulls?q=is%3Apr) · [Overnight log](docs/overnight/README.md) · [Recordings](videos/README.md)
 
 It's 2 AM and a small change just broke the build. Everyone is asleep, and by 9 the whole team is stuck.
 NightCrawler is a crew of [Omega](https://github.com/future-agi/omega) agents that takes the night shift: it reproduces
@@ -22,6 +22,7 @@ Built for the Night Shift hackathon (WeMakeDevs, with Sonar and Future AGI).
 |---|---|
 | It survives a kill with no duplicates | `npm ci && npm run plug-test` ([no keys, no Docker](#try-it-no-keys-no-docker)) |
 | It fixes real code | [Two merged and four waiting pull requests](#what-it-has-done-for-real) |
+| Tirion built it | [Recordings of the build sessions](videos/README.md) |
 | It runs unattended | [14 h 22 min overnight log](docs/overnight/README.md) |
 | Its own code passes SonarQube | [SonarQube Cloud](https://sonarcloud.io/summary/overall?id=Kanhaiya76618_nightPr-ci) |
 | What is planted, and what doesn't work yet | [Seeded breaks](#seeded-breaks) and [honesty notes](#honesty-notes) |
