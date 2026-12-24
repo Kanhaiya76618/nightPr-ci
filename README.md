@@ -3,6 +3,7 @@
 **An overnight CI crew that fixes your build while you sleep, and is honest about what it couldn't fix.**
 
 [![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Kanhaiya76618_nightPr-ci&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Kanhaiya76618_nightPr-ci)
+[![CI](https://github.com/Kanhaiya76618/nightPr-ci/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kanhaiya76618/nightPr-ci/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [![Watch the NightCrawler demo on YouTube](docs/images/demo.jpg)](https://youtu.be/QRA2D30Dh7o)
@@ -147,6 +148,8 @@ npm test
 npm run lint
 npm run typecheck
 ```
+
+Want to help? Read [`CONTRIBUTING.md`](CONTRIBUTING.md). Changes in each version are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Honesty notes
 
